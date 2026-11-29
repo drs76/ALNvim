@@ -243,6 +243,11 @@ local function ca_server_only(only, what)
 end
 vim.keymap.set({ "n", "v" }, "<leader>aca", ca_pick(nil),
   vim.tbl_extend("force", opts, { desc = "AL: Code actions (all)" }))
+-- VS Code's Ctrl+. — needs a terminal that reports <C-.> (kitty keyboard
+-- protocol / CSI u, e.g. WezTerm with enable_kitty_keyboard); elsewhere it
+-- never arrives and <leader>aca is the map that works.
+vim.keymap.set({ "n", "v", "i" }, "<C-.>", ca_pick(nil),
+  vim.tbl_extend("force", opts, { desc = "AL: Code actions (all)" }))
 vim.keymap.set("n", "<leader>acf", ca_pick("quickfix"),
   vim.tbl_extend("force", opts, { desc = "AL: Quick fixes for diagnostics on cursor line" }))
 vim.keymap.set("n", "<leader>acF", ca_server_only("source.fixAll", "fix all"),

@@ -116,7 +116,63 @@ describe("renumber.ref_map", function()
   end)
 end)
 
+describe("renumber.parse_fields", function()
+  it("reads field IDs inside tableextensions only, keyed by the extended table", function()
+    local f = R.parse_fields({
+      'tableextension 50100 "Cust Ext" extends Customer',
+      "{",
+      "    fields",
+      "    {",
+      '        field(70000; "My Code"; Code[20]) { }',
+      '        // field(70009; "Old"; Code[20])',
+      '        modify("Name") { Caption = \'X\'; }',
+      "        FIELD( 70001 ; Flag; Boolean) { }",
+      "    }",
+      "}",
+      'table 50100 "My Table"',
+      "{",
+      '    fields { field(1; "Entry No."; Integer) { } }',
+      "}",
+      'tableextension 50101 "SH Ext" extends Microsoft.Sales.Document."Sales Header"',
+      "{",
+      '        field(70000; "Other"; Integer) { }',
+      "}",
+    })
+    eq(#f, 3)
+    eq({ f[1].lnum, f[1].id, f[1].target }, { 5, 70000, "customer" })
+    eq({ f[2].lnum, f[2].id }, { 8, 70001 })
+    eq({ f[3].id, f[3].target }, { 70000, "microsoft.sales.document.sales header" })
+  end)
+
+  it("extends_key ignores quotes, case and a trailing brace", function()
+    eq(R.extends_key('tableextension 1 X extends "Customer" {'), "customer")
+    eq(R.extends_key("tableextension 1 X extends CUSTOMER"), "customer")
+  end)
+end)
+
 describe("renumber.plan (files)", function()
+  it("moves table extension fields, numbered per extended table", function()
+    local root = vim.fn.tempname()
+    vim.fn.mkdir(root .. "/src", "p")
+    vim.fn.writefile({ '{"name":"x","idRanges":[{"from":50100,"to":50149}]}' }, root .. "/app.json")
+    vim.fn.writefile({ 'tableextension 50100 "A" extends Customer', "{", "    fields", "    {",
+      '        field(50100; "In"; Integer) { }', '        field(70000; "Out"; Integer) { }',
+      "    }", "}" }, root .. "/src/A.TableExt.al")
+    vim.fn.writefile({ 'tableextension 50101 "B" extends "Customer"', "{", "    fields", "    {",
+      '        field(70001; "Out2"; Integer) { }', "    }", "}" }, root .. "/src/B.TableExt.al")
+    vim.fn.writefile({ 'tableextension 50102 "C" extends Vendor', "{", "    fields", "    {",
+      '        field(70000; "V"; Integer) { }', "    }", "}" }, root .. "/src/C.TableExt.al")
+    local P = require("al.renumber")
+    local plan = assert(P.plan(root, {}))
+    eq(#plan.moves, 0)
+    eq(#plan.field_moves, 3)
+    P.apply(plan)
+    eq(vim.fn.readfile(root .. "/src/A.TableExt.al")[5], '        field(50100; "In"; Integer) { }')
+    eq(vim.fn.readfile(root .. "/src/A.TableExt.al")[6], '        field(50101; "Out"; Integer) { }')
+    eq(vim.fn.readfile(root .. "/src/B.TableExt.al")[5], '        field(50102; "Out2"; Integer) { }')
+    eq(vim.fn.readfile(root .. "/src/C.TableExt.al")[5], '        field(50100; "V"; Integer) { }')
+  end)
+
   it("plans across a project tree and refuses without idRanges", function()
     local root = vim.fn.tempname()
     vim.fn.mkdir(root .. "/src", "p")

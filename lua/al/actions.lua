@@ -156,7 +156,7 @@ local ACTIONS = {
     cmd = "ALReindex" },
   { group = "Misc", name = "Next ID",                  key = "",            desc = "Notify next 3 free object IDs from app.json idRanges",
     cmd = "ALNextId" },
-  { group = "Misc", name = "Renumber Objects",         key = "",            desc = "Move object IDs into app.json idRanges and rewrite numeric references",
+  { group = "Misc", name = "Renumber Objects",         key = "",            desc = "Move object and table extension field IDs into app.json idRanges; rewrite numeric references",
     cmd = "ALRenumberObjects" },
   { group = "Misc", name = "Renumber All Objects",     key = "",            desc = "Renumber every object from the start of idRanges, keeping the order",
     cmd = "ALRenumberObjects!" },
