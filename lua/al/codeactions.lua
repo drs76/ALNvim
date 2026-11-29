@@ -177,6 +177,17 @@ function M.server_supported(bufnr)
     and client.server_capabilities.codeActionProvider ~= false
 end
 
+-- <C-.> (VS Code's Ctrl+.) → the picker, buffer-local. Set from the ftplugin
+-- and again after every LspAttach on an AL buffer (plugin/al.lua, scheduled):
+-- a user's generic LspAttach handler often maps <C-.> to
+-- vim.lsp.buf.code_action, which replaced this map and then failed with
+-- "textDocument/codeAction is not supported" on the agentic LSP.
+function M.map_keys(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) then return end
+  vim.keymap.set({ "n", "v", "i" }, "<C-.>", function() M.pick({}) end,
+    { buffer = bufnr, silent = true, desc = "AL: Code actions (all)" })
+end
+
 -- ── Built-in actions ─────────────────────────────────────────────────────────
 
 local function in_body(ctx)

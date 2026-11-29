@@ -238,6 +238,17 @@ vim.lsp.handlers["al/progressNotification"] = function(err, result, ctx)
   end
 end
 
+-- <C-.> must win over a user's generic LspAttach map (often
+-- vim.lsp.buf.code_action, which fails on the agentic LSP). Any client on an AL
+-- buffer; scheduled so it runs after every LspAttach handler.
+vim.api.nvim_create_autocmd("LspAttach", {
+  group = vim.api.nvim_create_augroup("ALNvimCtrlDot", { clear = true }),
+  callback = function(args)
+    if vim.bo[args.buf].filetype ~= "al" then return end
+    vim.schedule(function() require("al.codeactions").map_keys(args.buf) end)
+  end,
+})
+
 -- After the AL language server attaches we need to:
 --  1. Send al/setActiveWorkspace — without this the server never loads the project/symbols.
 --  2. Override gd — the server uses al/gotodefinition instead of textDocument/definition
