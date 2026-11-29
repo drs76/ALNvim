@@ -357,7 +357,7 @@ arrays and return `(nil, reason)` on refusal. `mask_strings` blanks quoted spans
 tests/run.sh
 ```
 
-497 cases across 38 spec files. Runs under `nvim --headless -u NONE` with only the repo on the
+500 cases across 39 spec files. Runs under `nvim --headless -u NONE` with only the repo on the
 runtime path. Tests reach pure internals through `M._test` on each module. That table is for
 tests only.
 
@@ -412,6 +412,7 @@ Each entry: what happened, why, how to avoid it, which test guards it.
 35. **The first search stopped the editor.** `build_search_dirs` extracted each symbol package with a blocking call, about 8 s for Base Application. `with_search_dirs` extracts with jobs and then calls back. Guard: `tests/views2_spec.lua` "extracts in a job and does not block the caller".
 36. **Enter did nothing in a build view.** Catnip opens a source file only when the view has a parent edit window. A view opened from a different float has none. `host.edit` then closes the view and uses an edit window of the tab. Guard: `tests/views2_spec.lua` "opens the file in an edit window instead of only warning".
 37. **A symbol stub replaced the file in the edit window.** Under Catnip the stub now opens in a float, and `q` closes it. The quickfix key, the buffer diagnostics key and `:ALInfo` also use Catnip views. Guard: `tests/views2_spec.lua` "under Catnip opens a float and leaves the edit window alone".
+38. **A new file did not format.** The tool's server reads the list of project files once, at start. A file created later gets a null answer to a format request, also after a save. conform.nvim shows "No result returned from LSP formatter". A watched-files message does not help. The first save of a new file now restarts the server, and a null answer gives a clear message. Guard: `tests/newfile_spec.lua`.
 
 ## Worked example — a typical day on an on-prem project
 

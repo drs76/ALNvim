@@ -100,6 +100,23 @@ function M.restart(root, reason)
   return true
 end
 
+-- Restart root's server once RELOAD_DEBOUNCE_MS has passed with no further
+-- trigger. One timer per root, shared by the package watcher and the new-file
+-- hook, so a burst of either is one restart. restart() stops it.
+local function debounce_restart(root, reason)
+  local t = M.debounces[root]
+  if not t or t:is_closing() then
+    t = vim.uv.new_timer()
+    M.debounces[root] = t
+  end
+  t:stop()
+  t:start(M.RELOAD_DEBOUNCE_MS, 0, vim.schedule_wrap(function()
+    if M.suspended[root] then return end
+    M.restart(root, reason)
+  end))
+end
+M._debounce_restart = debounce_restart
+
 -- Watch root's package cache; a changed .app restarts the server once the
 -- writes settle. One watcher per root. Silent no-op where the filesystem
 -- reports no events (some network shares) — the explicit hooks still apply.
@@ -107,17 +124,81 @@ function M.watch_packages(root, cache)
   if M.watchers[root] or vim.fn.isdirectory(cache) == 0 then return end
   local ev = vim.uv.new_fs_event()
   if not ev then return end
-  local debounce = vim.uv.new_timer()
   local ok = ev:start(cache, {}, function(err, fname)
     if err or not fname or not fname:lower():match("%.app$") then return end
-    debounce:stop()
-    debounce:start(M.RELOAD_DEBOUNCE_MS, 0, vim.schedule_wrap(function()
-      if M.suspended[root] then return end
-      M.restart(root, "symbol packages changed")
-    end))
+    debounce_restart(root, "symbol packages changed")
   end)
-  if ok then M.watchers[root] = ev; M.debounces[root] = debounce
-  else ev:close(); debounce:close() end
+  if ok then M.watchers[root] = ev else ev:close() end
+end
+
+-- ── Files created after the server started ────────────────────────────────
+--
+-- The server also reads the project's .al file list once, at startup (probed
+-- 2026-11-29, tool 30.0.42). A file created later — :ALNewObject, a move by
+-- wizard.organise_file, a plain :w of a new buffer — gets null for
+-- textDocument/formatting even after it is saved, and neither
+-- workspace/didChangeWatchedFiles nor didClose/didOpen changes that. Only a
+-- restart does. So the files on disk when the server starts are recorded, and
+-- the first save of any other .al file under root restarts it (debounced).
+
+M.known = {}          -- [root] = { [normalised path] = true } at server start
+
+local function snapshot_files(root)
+  local set = {}
+  for _, p in ipairs(require("al.platform").glob_al_files(root)) do set[norm(p)] = true end
+  M.known[root] = set
+end
+
+-- BufWritePost on an AL buffer. Returns true when it scheduled a restart.
+function M.on_write(buf)
+  local path = norm(vim.api.nvim_buf_get_name(buf))
+  for _, c in ipairs(vim.lsp.get_clients({ bufnr = buf, name = "al_agentic_lsp" })) do
+    local root = c.root_dir
+    local known = root and M.known[root]
+    if known and not known[path] then
+      known[path] = true
+      debounce_restart(root, "new file " .. vim.fn.fnamemodify(path, ":t"))
+      return true
+    end
+  end
+  return false
+end
+
+vim.api.nvim_create_autocmd("BufWritePost", {
+  group = vim.api.nvim_create_augroup("ALNvimAgenticNewFile", { clear = true }),
+  pattern = { "*.al", "*.dal" },
+  callback = function(args) M.on_write(args.buf) end,
+})
+
+-- The server answers textDocument/formatting with null (no error) for a file
+-- it does not know. conform.nvim reports that as "No result returned from LSP
+-- formatter", which says nothing about the cause. Pass an empty edit list on
+-- and say what to do instead. Once per client.
+function M.patch_formatting(client)
+  if client._al_format_patched then return end
+  client._al_format_patched = true
+  local orig = client.request
+  client.request = function(self, method, params, handler, bufnr, ...)
+    if (method == "textDocument/formatting" or method == "textDocument/rangeFormatting")
+       and type(handler) == "function" then
+      local h = handler
+      handler = function(err, result, ctx, cfg)
+        if not err and (result == nil or result == vim.NIL) then
+          local b = ctx and ctx.bufnr or bufnr
+          local saved = b and vim.api.nvim_buf_is_valid(b)
+            and vim.fn.filereadable(vim.api.nvim_buf_get_name(b)) == 1
+          vim.notify(saved
+            and "AL: the language server has not loaded this file yet (new since it started). "
+              .. "It reloads a few seconds after the first save; format again then."
+            or "AL: save the file first — the AL tool's language server formats only files it has loaded.",
+            vim.log.levels.WARN)
+          result = {}
+        end
+        return h(err, result, ctx, cfg)
+      end
+    end
+    return orig(self, method, params, handler, bufnr, ...)
+  end
 end
 
 -- ── Warm-up ───────────────────────────────────────────────────────────────
@@ -285,6 +366,14 @@ function M.start(bufnr, root)
   end
 
   M.watch_packages(root, cache)
+  -- A new server process: record the files it will find. (start runs once per
+  -- buffer; the later calls attach to the running client and must not count a
+  -- file created since as known.)
+  local running = false
+  for _, c in ipairs(clients_for(root)) do
+    if not c:is_stopped() then running = true end
+  end
+  if not running then snapshot_files(root) end
 
   vim.lsp.start({
     name     = "al_agentic_lsp",
@@ -310,6 +399,7 @@ function M.start(bufnr, root)
     on_attach = function(client, buf)
       -- Label objects and quoted filterText: one shared patch (al.lsp).
       require("al.lsp").patch_completion(client)
+      M.patch_formatting(client)
 
       local status = require("al.status")
       -- Standard LSP: no al/progressNotification or al/activeProjectLoaded

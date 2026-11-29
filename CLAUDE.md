@@ -284,6 +284,18 @@ several packages are one restart), on `:ALReindex`, and from `watch_packages` �
 package cache, `.app` names only, debounced `RELOAD_DEBOUNCE_MS` (3s). Explorer re-extraction deletes
 the old `src/` first, so a renamed object does not survive as a stale stub.
 
+**It reads the project's `.al` file list once, too** (probed 2026-11-29, tool 30.0.42). A file
+created after start — `:ALNewObject`, an `organise_file` move, `:w` of a new buffer — gets **null**
+for `textDocument/formatting` even after it is saved; conform.nvim (Catnip's `<leader>uf`) reports
+that as "No result returned from LSP formatter". `didChangeWatchedFiles` (created) and
+`didClose`/`didOpen` change nothing; only a restart does. `M.start` records `M.known[root]` (the
+`glob_al_files` set) when it starts a new process — not when a later buffer attaches to a running
+one — and the `BufWritePost` hook `M.on_write` restarts the server through the shared
+`debounce_restart` (same timer as the package watcher) on the first save of a path outside that
+set. `M.patch_formatting(client)` turns a null format answer into `[]` plus a message ("save the
+file first" / "reloads a few seconds after the first save"). Measured: save → restart → ready ≈ 12 s,
+then format works. Guard: `tests/newfile_spec.lua`.
+
 **Restart and the watcher.** `restart(root)` stops the watcher's pending debounce (`M.debounces[root]`): it was left running, so every symbol download restarted the server twice and threw away the first warm-up. The warm-up's `didClose` is skipped when the user has opened that file meanwhile (it would close their document on the server).
 
 **`gd` = `al.basedef.definition()`.** `open_at(file, lnum, root)` locks only files outside the project — the object search covers the project too, and a hit there used to leave the user's own file unmodifiable. The server's answer when it has one; otherwise hover
@@ -1021,7 +1033,7 @@ vim.lsp.log.set_level(vim.log.levels.DEBUG)  -- log at vim.lsp.get_log_path()
 
 ## Tests
 
-`tests/run.sh` — dependency-free suite (497 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
+`tests/run.sh` — dependency-free suite (500 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
 
 ```bash
 tests/run.sh
