@@ -397,3 +397,23 @@ describe("codeactions quickfix applicability", function()
     ok(vim.tbl_contains(r, "option_to_enum") and vim.tbl_contains(r, "option_to_extensible_enum"), vim.inspect(r))
   end)
 end)
+
+describe("codeactions <C-.>", function()
+  it("wins over a user's LspAttach map on an AL buffer", function()
+    if not vim.g.alnvim_loaded then vim.cmd("runtime plugin/al.lua") end
+    -- The user's generic handler, registered after ALNvim's, as in their init.lua.
+    local grp = vim.api.nvim_create_augroup("UserLspAttachTest", { clear = true })
+    vim.api.nvim_create_autocmd("LspAttach", { group = grp, callback = function(a)
+      vim.keymap.set("n", "<C-.>", "<cmd>let g:user_ca = 1<CR>", { buffer = a.buf })
+    end })
+    local buf = vim.api.nvim_create_buf(true, false)
+    vim.bo[buf].filetype = "al"
+    vim.api.nvim_exec_autocmds("LspAttach", { buffer = buf, data = { client_id = -1 } })
+    vim.wait(50, function() return false end)
+    local m
+    vim.api.nvim_buf_call(buf, function() m = vim.fn.maparg("<C-.>", "n", false, true) end)
+    eq(m.desc, "AL: Code actions (all)")
+    vim.api.nvim_del_augroup_by_id(grp)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)

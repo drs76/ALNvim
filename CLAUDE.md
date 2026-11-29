@@ -449,7 +449,7 @@ via PATH: clean build, `.app` produced.
 | `<leader>aR` | GeneratePermissionSet — scan all project objects and create a `.PermissionSet.al` file |
 | `<leader>aN` | AddNamespace — add namespace to all source files |
 | `<leader>aA/aD/ae/af/ag` | Analyze (silent alc pass) / Diff / Explorer / ExplorerProcs / Search |
-| `<leader>aca/acf/acr`, `<C-.>` | Code actions via `al.codeactions.pick` (all / quickfix for cursor-line diagnostics / refactor) — `aca`/`acr` work in visual mode; `<C-.>` (VS Code's Ctrl+.) = `aca` in n/v/i, only in a terminal that reports it (kitty keyboard protocol / CSI u); Lua actions always, server actions only with `codeActionProvider` |
+| `<leader>aca/acf/acr`, `<C-.>` | Code actions via `al.codeactions.pick` (all / quickfix for cursor-line diagnostics / refactor) — `aca`/`acr` work in visual mode; `<C-.>` (VS Code's Ctrl+.) = `aca` in n/v/i, only in a terminal that reports it (kitty keyboard protocol / CSI u); `codeactions.map_keys` sets it from the ftplugin and again, scheduled, after every LspAttach on an AL buffer — a user's LspAttach map of `<C-.>` to `vim.lsp.buf.code_action` replaced it and failed on the agentic LSP; Lua actions always, server actions only with `codeActionProvider` |
 | `<leader>acF` | fixAll — server-only; notifies "not supported by this language server" on the agentic LSP |
 | `<leader>acn` / `<leader>acu` | Add missing using statements — ALNvim's own resolver (server organizeImports on EditorServices) |
 | `<leader>acx/acE` | FixCops (apply every AA0137/AA0206/AA0008/AA0021 fix project-wide) / RefactorToEnum (Option field → enum) |
@@ -1021,7 +1021,7 @@ vim.lsp.log.set_level(vim.log.levels.DEBUG)  -- log at vim.lsp.get_log_path()
 
 ## Tests
 
-`tests/run.sh` — dependency-free suite (496 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
+`tests/run.sh` — dependency-free suite (497 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
 
 ```bash
 tests/run.sh
