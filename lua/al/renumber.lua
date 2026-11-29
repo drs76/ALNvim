@@ -11,7 +11,12 @@
 -- The compiler rejects `Page::50100` (AL0104) and IDs in permission sets
 -- (AL0653), so those forms are not looked for.
 -- Single-quoted literals, // comments and quoted names are not touched.
--- Field IDs in table extensions and enum extension values are not changed.
+--
+-- Field IDs in table extensions follow the same rule, numbered per extended
+-- table (a module may hold one extension per table — AL0334 — so this is
+-- per tableextension in practice). Numeric field references
+-- (`RecRef.Field(50100)`) are not rewritten. Enum extension values are not
+-- changed.
 
 local M = {}
 
@@ -35,6 +40,33 @@ local function parse_headers(lines)
     local typ, id = line:match("^(%a+)%s+(%d+)%f[^%d]")
     if typ and types[typ:lower()] then
       out[#out + 1] = { lnum = i, type = typ:lower(), id = tonumber(id) }
+    end
+  end
+  return out
+end
+
+-- The table a `tableextension N Name extends Target` header extends, as a
+-- comparison key: quotes dropped, lowercased, namespace kept.
+local function extends_key(line)
+  local t = ns.mask_code(line):match("%f[%a][Ee][Xx][Tt][Ee][Nn][Dd][Ss]%s+(.-)%s*{?%s*$")
+  if not t or t == "" then return nil end
+  return (t:gsub('"', ""):lower())
+end
+
+-- Field declarations inside tableextension objects:
+-- { { lnum, id, target } }. `target` is extends_key of the enclosing header;
+-- `modify("X")` blocks have no ID and are not returned.
+local function parse_fields(lines)
+  local out, target = {}, nil
+  for i, line in ipairs(lines) do
+    local typ = line:match("^(%a+)")
+    if typ then
+      -- Any column-1 word starts a new object (or namespace/using): leave
+      -- the previous tableextension.
+      target = typ:lower() == "tableextension" and extends_key(line) or nil
+    elseif target then
+      local id = ns.mask_code(line):match("^%s*[Ff][Ii][Ee][Ll][Dd]%s*%(%s*(%d+)%s*;")
+      if id then out[#out + 1] = { lnum = i, id = tonumber(id), target = target } end
     end
   end
   return out
@@ -92,7 +124,9 @@ local function plan_ids(objects, ranges, all)
     for _, o in ipairs(move) do
       local id = free()
       if not id then
-        return nil, ("not enough free IDs in idRanges for %d %s object(s)"):format(#move, typ)
+        local what = typ:match("^field:(.*)") and ("field(s) extending " .. typ:sub(7))
+          or (typ .. " object(s)")
+        return nil, ("not enough free IDs in idRanges for %d %s"):format(#move, what)
       end
       taken[id] = true
       if id ~= o.id then
@@ -178,7 +212,7 @@ function M.plan(root, opts)
   local ranges = require("al.ids").get_ranges(root)
   if #ranges == 0 then return nil, "app.json has no idRanges" end
   local files = require("al.platform").glob_al_files(root)
-  local objects, contents = {}, {}
+  local objects, fields, contents = {}, {}, {}
   for _, path in ipairs(files) do
     local lines, fmt = ns.read_lines(path)
     if lines then
@@ -187,20 +221,30 @@ function M.plan(root, opts)
         h.path = path
         objects[#objects + 1] = h
       end
+      -- Table extension fields: numbered per extended table.
+      for _, f in ipairs(parse_fields(lines)) do
+        f.path, f.type = path, "field:" .. f.target
+        fields[#fields + 1] = f
+      end
     end
   end
   local n, err = plan_ids(objects, ranges, opts.all)
   if not n then return nil, err end
-  local plan = { files = {}, modified = {}, moves = {}, headers = 0, refs = 0 }
-  if n == 0 then return plan end
+  local nf, ferr = plan_ids(fields, ranges, opts.all)
+  if not nf then return nil, ferr end
+  local plan = { files = {}, modified = {}, moves = {}, field_moves = {}, headers = 0, refs = 0 }
+  if n + nf == 0 then return plan end
   local refs = ref_map(objects)
   local headers_by_file = {}
+  local function mark(o)
+    headers_by_file[o.path] = headers_by_file[o.path] or {}
+    headers_by_file[o.path][o.lnum] = o.new
+  end
   for _, o in ipairs(objects) do
-    if o.new then
-      plan.moves[#plan.moves + 1] = o
-      headers_by_file[o.path] = headers_by_file[o.path] or {}
-      headers_by_file[o.path][o.lnum] = o.new
-    end
+    if o.new then plan.moves[#plan.moves + 1] = o; mark(o) end
+  end
+  for _, f in ipairs(fields) do
+    if f.new then plan.field_moves[#plan.field_moves + 1] = f; mark(f) end
   end
   for _, path in ipairs(files) do
     local c = contents[path]
@@ -253,12 +297,13 @@ function M.renumber(root, opts)
       .. table.concat(vim.tbl_map(rel, plan.modified), "\n  "), vim.log.levels.WARN)
     return
   end
-  if #plan.moves == 0 then
-    vim.notify("AL: every object is already inside idRanges", vim.log.levels.INFO)
+  if #plan.moves + #plan.field_moves == 0 then
+    vim.notify("AL: every object and table extension field is already inside idRanges",
+      vim.log.levels.INFO)
     return
   end
-  local summary = ("%d object(s), %d reference(s) in %d file(s)")
-    :format(plan.headers, plan.refs, #plan.files)
+  local summary = ("%d object(s), %d table extension field(s), %d reference(s) in %d file(s)")
+    :format(#plan.moves, #plan.field_moves, plan.refs, #plan.files)
   vim.ui.select({ "Yes — renumber " .. summary, "Cancel" },
     { prompt = opts.all and "Renumber every object from the start of idRanges?"
                          or "Move objects outside idRanges into range?" },
@@ -270,17 +315,25 @@ function M.renumber(root, opts)
         items[#items + 1] = { filename = o.path, lnum = o.lnum, col = 1,
           text = ("%s %d → %d"):format(o.type, o.id, o.new) }
       end
-      table.sort(items, function(a, b) return a.filename < b.filename end)
+      for _, f in ipairs(plan.field_moves) do
+        items[#items + 1] = { filename = f.path, lnum = f.lnum, col = 1,
+          text = ("field %d → %d (extends %s)"):format(f.id, f.new, f.target) }
+      end
+      table.sort(items, function(a, b)
+        if a.filename ~= b.filename then return a.filename < b.filename end
+        return a.lnum < b.lnum
+      end)
       require("al.host").locations({ id = "alnvim.renumber:" .. root,
         title = "AL: renumbered objects", items = items })
-      vim.notify(("AL: renumbered %d object(s) in %d file(s). Republish replaces the old objects on the server.")
-        :format(#plan.moves, w), vim.log.levels.INFO)
+      vim.notify(("AL: renumbered %d object(s) and %d table extension field(s) in %d file(s). "
+        .. "Republish replaces the old objects on the server; data in renumbered fields does not move.")
+        :format(#plan.moves, #plan.field_moves, w), vim.log.levels.INFO)
     end)
 end
 
 M._test = {
   parse_headers = parse_headers, plan_ids = plan_ids, ref_map = ref_map,
-  rewrite_lines = rewrite_lines,
+  rewrite_lines = rewrite_lines, parse_fields = parse_fields, extends_key = extends_key,
 }
 
 return M

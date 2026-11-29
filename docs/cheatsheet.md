@@ -66,6 +66,7 @@
 | Key | Action |
 |---|---|
 | `<Space>aca` | All code actions — Lua actions + server actions when supported (n/v) |
+| `<C-.>` | Same as `<Space>aca` (n/v/i) — VS Code's Ctrl+.; needs a terminal that reports it (kitty keyboard protocol) |
 | `<Space>acf` | Quick fixes for the cursor line — Create procedure (AL0118/AL0132), remove unused var (AA0137) / assignment (AA0206), add `()` (AA0008) |
 | `<Space>acr` | Refactor actions: extract, Validate/Evaluate, publishers, promote… (n/v) |
 | `<Space>acl` | Extract string to Label (`:ALExtractLockedLabel` for a locked one) |
@@ -356,7 +357,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALNewObject [dir]` | Object wizard — 18 types incl. report/permission-set extensions, profile, page customization, control add-in, entitlement |
 | `:ALGeneratePermissionSet [dir]` | Scan objects → `.PermissionSet.al` |
 | `:ALNextId` | Notify the next free object IDs for the type on the current line |
-| `:ALRenumberObjects[!]` | Move objects outside app.json `idRanges` to the next free ID of their type; `!` renumbers every object from the range start. Rewrites numeric references (`Record 50100`, `RunObject = page 50100`, `Page.Run(50100)`). One confirm; buffers with unsaved changes stop the run |
+| `:ALRenumberObjects[!]` | Move objects outside app.json `idRanges` to the next free ID of their type; `!` renumbers every object from the range start. Table extension field IDs follow the same rule, per extended table. Rewrites numeric references (`Record 50100`, `RunObject = page 50100`, `Page.Run(50100)`). One confirm; buffers with unsaved changes stop the run |
 | `:ALAddNamespace [dir]` | Add `namespace` to every source file |
 | `:ALChangeNamespace [old new]` | Move the project's namespaces from `old` to `new` (prefix): `namespace`, `using`, qualified references |
 | `:ALAddUsings` | Add missing `using` statements (server-only) |

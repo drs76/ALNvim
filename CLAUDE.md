@@ -449,7 +449,7 @@ via PATH: clean build, `.app` produced.
 | `<leader>aR` | GeneratePermissionSet — scan all project objects and create a `.PermissionSet.al` file |
 | `<leader>aN` | AddNamespace — add namespace to all source files |
 | `<leader>aA/aD/ae/af/ag` | Analyze (silent alc pass) / Diff / Explorer / ExplorerProcs / Search |
-| `<leader>aca/acf/acr` | Code actions via `al.codeactions.pick` (all / quickfix for cursor-line diagnostics / refactor) — `aca`/`acr` work in visual mode; Lua actions always, server actions only with `codeActionProvider` |
+| `<leader>aca/acf/acr`, `<C-.>` | Code actions via `al.codeactions.pick` (all / quickfix for cursor-line diagnostics / refactor) — `aca`/`acr` work in visual mode; `<C-.>` (VS Code's Ctrl+.) = `aca` in n/v/i, only in a terminal that reports it (kitty keyboard protocol / CSI u); Lua actions always, server actions only with `codeActionProvider` |
 | `<leader>acF` | fixAll — server-only; notifies "not supported by this language server" on the agentic LSP |
 | `<leader>acn` / `<leader>acu` | Add missing using statements — ALNvim's own resolver (server organizeImports on EditorServices) |
 | `<leader>acx/acE` | FixCops (apply every AA0137/AA0206/AA0008/AA0021 fix project-wide) / RefactorToEnum (Option field → enum) |
@@ -622,8 +622,12 @@ compact renumber that swaps IDs never chains): `record|page|testpage|codeunit|re
 (`T: Record 50100`, `RunObject = page 50100`) and `Page|Report|Codeunit|XmlPort.Run*(N` — single-quoted
 literals, `//` comments and quoted names are masked. The compiler rejects `Page::50100` (AL0104) and
 IDs in permission sets (AL0653) — checked on tool 30.0.42 — so those forms are not looked for. An old ID shared by two objects of one type
-gets no reference rewrite (the references cannot be told apart). Field IDs in table extensions and
-enum extension values are not changed. Files keep BOM, CRLF and final newline (namespace.lua's
+gets no reference rewrite (the references cannot be told apart). **Table extension field IDs** get
+the same rule (`parse_fields`: `field(N;` lines under a column-1 `tableextension` header; `modify`
+has no ID), numbered per extended table (`extends_key`: quotes dropped, lowercased). A module may hold
+only one extension per table (AL0334), so that is per extension in practice. The compiler does not
+reject an out-of-range field ID itself (checked on tool 30.0.42 — the cops do); numeric field
+references (`RecRef.Field(50100)`) are not rewritten. Enum extension values are not changed. Files keep BOM, CRLF and final newline (namespace.lua's
 `read_lines`/`write_lines`); unsaved buffers stop the run; `ids.invalidate()` after the write.
 
 ## Code Cops (`lua/al/cops.lua`)
@@ -1017,7 +1021,7 @@ vim.lsp.log.set_level(vim.log.levels.DEBUG)  -- log at vim.lsp.get_log_path()
 
 ## Tests
 
-`tests/run.sh` — dependency-free suite (493 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
+`tests/run.sh` — dependency-free suite (496 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
 
 ```bash
 tests/run.sh
