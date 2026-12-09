@@ -1159,6 +1159,12 @@ vim.api.nvim_create_user_command("ALSortVariables", function()
   require("al.fixes").sort_variables(0)
 end, { desc = "AL: Sort every var block in the buffer by type (AA0021 order)" })
 
+-- A new GUID at the cursor, also in the unnamed register and the clipboard.
+-- ! = the braced uppercase form AL code uses ({…}, as Format(CreateGuid())).
+vim.api.nvim_create_user_command("ALNewGuid", function(o)
+  require("al.guid").insert({ braced = o.bang })
+end, { bang = true, desc = "AL: Insert a new GUID at the cursor (! = {UPPERCASE} braced form)" })
+
 vim.api.nvim_create_user_command("ALRefactorToEnum", function(o)
   require("al.fixes").refactor_to_enum({ extensible = o.args:lower() == "extensible" })
 end, { nargs = "?", complete = function() return { "extensible" } end,

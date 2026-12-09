@@ -14,31 +14,8 @@ local RUNTIMES = {
   { label = "10.0  BC 2023 release wave 1 (LTSC)",   runtime = "10.0", application = "21.0.0.0" },
 }
 
--- Seed once per session, not per call. Reseeding from the clock on every call
--- makes the sequence a function of the time the call happened: two processes
--- started in the same second with comparable CPU time draw the same numbers.
--- This is the app.json `id`, and BC rejects two extensions claiming one ID.
-math.randomseed(os.time())
-
--- One random nibble. Prefers libuv's CSPRNG; math.random is the fallback for a
--- build where uv.random is missing or fails (it needs entropy from the OS).
-local function nibble()
-  local ok, bytes = pcall(vim.uv.random, 1)
-  if ok and type(bytes) == "string" and #bytes == 1 then
-    return bytes:byte() % 16
-  end
-  return math.random(0, 15)
-end
-
-local function gen_uuid()
-  -- Parenthesised: gsub returns (string, count), and an unparenthesised call
-  -- in the last argument position would pass the count on to string.format.
-  return (("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"):gsub("[xy]", function(c)
-    -- y is the RFC 4122 variant nibble: one of 8, 9, a, b.
-    local v = c == "x" and nibble() or (8 + nibble() % 4)
-    return ("%x"):format(v)
-  end))
-end
+-- The one GUID generator (seeded once, libuv CSPRNG): lua/al/guid.lua.
+local gen_uuid = require("al.guid").new
 
 -- Returns the first non-existing path: base, base2, base3, …
 local function next_available(base)
