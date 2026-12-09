@@ -73,6 +73,7 @@
 | `<Space>ace` | Extract selection to local procedure (v) |
 | `<Space>acs` | Create user snippet from selection (v) |
 | `<Space>acv` | Sort variables by type (AA0021) |
+| `<Space>au` | Insert a new GUID at the cursor (also copied to the clipboard) |
 | `<Space>acx` | Fix cops — apply every AA0137/AA0206/AA0008/AA0021 fix project-wide |
 | `<Space>acE` | Option field under cursor → new enum object |
 | `<Space>acF` / `<Space>acn` | Fix all / organise namespaces — server-only (not on the agentic LSP) |
@@ -356,6 +357,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALClearCredentials` | Forget session-cached BC credentials |
 | `:ALNewObject [dir]` | Object wizard — 18 types incl. report/permission-set extensions, profile, page customization, control add-in, entitlement |
 | `:ALGeneratePermissionSet [dir]` | Scan objects → `.PermissionSet.al` |
+| `:ALNewGuid[!]` | Insert a new GUID at the cursor (`<Space>au`), also copied to the clipboard; `!` = `{UPPERCASE}` braced form for AL code |
 | `:ALNextId` | Notify the next free object IDs for the type on the current line |
 | `:ALRenumberObjects[!]` | Move objects outside app.json `idRanges` to the next free ID of their type; `!` renumbers every object from the range start. Table extension field IDs follow the same rule, per extended table. Rewrites numeric references (`Record 50100`, `RunObject = page 50100`, `Page.Run(50100)`). One confirm; buffers with unsaved changes stop the run |
 | `:ALAddNamespace [dir]` | Add `namespace` to every source file |
