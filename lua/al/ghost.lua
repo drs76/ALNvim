@@ -1,4 +1,5 @@
--- Inline AI ghost-text completions via llama.cpp FIM (/infill).
+-- Inline AI ghost-text completions: llama.cpp FIM (/infill) by default; also
+-- Ollama, OpenAI-style FIM, OpenAI-compatible chat and Anthropic (see DEFAULTS).
 -- Toggle: :ALGhostToggle / <leader>aI
 -- Accept: <M-l> (insert mode, buffer-local in AL files)
 
@@ -15,19 +16,32 @@ local _last = nil -- { text, row, col, bufnr } of visible ghost
 
 -- ── Defaults (override via require("al").setup({ ghost = { ... } })) ─────────
 
--- Inline FIM completions. Override via
--- require("al").setup({ ghost = { endpoint = ..., model = ... } }).
+-- Override via require("al").setup({ ghost = { ... } }).
 local DEFAULTS = {
-	-- llama.cpp server (llama-server) base URL; its default port is 8080. The
-	-- request goes to <endpoint>/infill, which Ollama does not have: the old
-	-- default (Ollama, port 11434) could never answer.
+	-- Which API the request uses (default path in parentheses):
+	--   llamacpp   llama.cpp llama-server FIM (/infill)
+	--   ollama     Ollama /api/generate with suffix; needs a FIM model (/api/generate)
+	--   fim        OpenAI-style FIM, e.g. Mistral Codestral (/v1/fim/completions);
+	--              DeepSeek: path = "/beta/completions"
+	--   chat       any OpenAI-compatible chat API (/v1/chat/completions)
+	--   anthropic  Anthropic Messages API (/v1/messages)
+	backend = "llamacpp",
+	-- Server base URL. llama-server's default port is 8080. The old default was
+	-- Ollama's port 11434, which has no /infill, so it could never answer.
 	endpoint = "http://localhost:8080",
-	-- Sent as "model" when set (a llama.cpp router picks the model by it).
-	-- nil: the server answers with the model it loaded.
+	path = nil, -- overrides the backend's path
+	-- Sent as "model" when set. llamacpp: optional (a router picks by it);
+	-- every other backend needs it.
 	model = nil,
+	-- Name of the environment variable that holds the API key. The key goes to
+	-- curl on stdin, never on the command line.
+	api_key_env = nil,
+	extra = nil, -- table merged into the request body (server-specific fields)
+	max_lines = 1, -- most lines in one suggestion
 	debounce_ms = 600,
 	max_tokens = 80,
 	temperature = 0.1,
+	timeout_s = 8, -- curl --max-time
 	insecure = false, -- set true if endpoint is HTTPS with a self-signed/local-CA cert
 }
 
@@ -97,32 +111,237 @@ function M.accept()
 	return true
 end
 
--- ── Completion request ────────────────────────────────────────────────────────
--- Conservative inline completion filter.
--- Never accept a multiline or structural AL completion.
-local function safe_completion(content)
+-- ── Completion filter ─────────────────────────────────────────────────────────
+
+-- Blank single-quoted literals, double-quoted identifiers and // comments, so
+-- that "Begin Date" or 'end;' never count as block keywords.
+local function mask_code(line)
+	local out = line:gsub("'[^']*'", function(s)
+		return string.rep(" ", #s)
+	end)
+	out = out:gsub('"[^"]*"', function(s)
+		return string.rep(" ", #s)
+	end)
+	return (out:gsub("//.*$", ""))
+end
+
+-- True when every begin/case in `lines` is closed by an end inside `lines`,
+-- and no end closes a block that opened before the completion.
+local function blocks_balanced(lines)
+	local depth = 0
+	for _, line in ipairs(lines) do
+		for word in mask_code(line):lower():gmatch("[%a_][%w_]*") do
+			if word == "begin" or word == "case" then
+				depth = depth + 1
+			elseif word == "end" then
+				depth = depth - 1
+				if depth < 0 then
+					return false
+				end
+			end
+		end
+	end
+	return depth == 0
+end
+
+-- Clean a model answer into the text to show, or nil.
+--   max_lines  most lines to keep (default 1). Lines past it are dropped: a
+--              kept line is complete, because a newline followed it.
+--   before     text on the cursor line before the cursor. The first line's
+--              leading blanks are dropped after blank or whitespace-ended text
+--              (the line is already indented). After other text one space is
+--              kept (`X :=` + ` 5;`) and a longer run is dropped: llama.cpp
+--              answers `Customer.` with a full line indent.
+--   truncated  the server stopped at max_tokens: the last line of several
+--              may be cut, so it is dropped.
+-- Refused: a new member (procedure/trigger) and any begin/case/end that the
+-- completion does not open and close itself.
+local function safe_completion(content, max_lines, before, truncated)
 	if type(content) ~= "string" then
 		return nil
 	end
-	-- Reject rather than truncate: the response may be incomplete.
-	if content:find("\n", 1, true) or content:find("\r", 1, true) then
+	max_lines = math.max(1, tonumber(max_lines) or 1)
+	before = before or ""
+	local lines = vim.split(content:gsub("\r\n", "\n"):gsub("\r", "\n"), "\n", { plain = true })
+	if truncated and #lines > 1 then
+		table.remove(lines)
+	end
+	while #lines > max_lines do
+		table.remove(lines)
+	end
+	if before:match("^%s*$") or before:match("%s$") or not lines[1]:match("^ [^%s]") then
+		lines[1] = lines[1]:gsub("^%s+", "")
+	end
+	for i = 1, #lines do
+		lines[i] = lines[i]:gsub("%s+$", "")
+	end
+	while #lines > 1 and lines[#lines] == "" do
+		table.remove(lines)
+	end
+	if #lines == 1 and vim.trim(lines[1]) == "" then
 		return nil
 	end
-	local text = vim.trim(content)
-	if text == "" then
+	for _, line in ipairs(lines) do
+		local lower = mask_code(line):lower()
+		if lower:find("%f[%a]procedure%f[%A]") or lower:find("%f[%a]trigger%f[%A]") then
+			return nil
+		end
+	end
+	if not blocks_balanced(lines) then
 		return nil
 	end
-	local lower = text:lower()
-	if
-		lower:find("%f[%a]procedure%f[%A]")
-		or lower:find("%f[%a]trigger%f[%A]")
-		or lower:find("%f[%a]begin%f[%A]")
-		or lower:find("%f[%a]end%s*;")
-	then
-		return nil
-	end
-	return text
+	return table.concat(lines, "\n")
 end
+
+-- ── Backends ──────────────────────────────────────────────────────────────────
+
+-- Default request path per backend; `ghost.path` overrides it.
+local PATHS = {
+	llamacpp = "/infill",
+	ollama = "/api/generate",
+	fim = "/v1/fim/completions",
+	chat = "/v1/chat/completions",
+	anthropic = "/v1/messages",
+}
+
+local CURSOR = "<CURSOR>"
+
+local function chat_system(max_lines)
+	return table.concat({
+		"You are a code completion engine for Microsoft Dynamics 365 Business Central AL.",
+		"The user message is an AL file with the marker " .. CURSOR .. " at the cursor.",
+		"Reply with only the text to insert at the marker: no explanation, no Markdown fences,",
+		"and no text that is already before or after the marker.",
+		("Write at most %d line(s). Reply with nothing when no completion fits."):format(max_lines),
+	}, " ")
+end
+
+-- Stop strings for the FIM backends: the end of the line for one line, a blank
+-- line otherwise. With "\n\n" for one line the model wrote past the line end on
+-- nearly every request and nothing was shown.
+local function stops(max_lines)
+	return max_lines > 1 and { "\n\n" } or { "\n" }
+end
+
+-- { url, body, headers } for one request. headers carry the API key and go to
+-- curl on stdin, never on the command line (visible to every user in ps).
+local function build_request(c, prefix, suffix)
+	local backend = c.backend or "llamacpp"
+	local base = PATHS[backend]
+	if not base then
+		return nil, ("unknown ghost backend %q"):format(tostring(backend))
+	end
+	local url = c.endpoint:gsub("/+$", "") .. (c.path or base)
+	local n = math.max(1, tonumber(c.max_lines) or 1)
+	local headers = {}
+	local key = c.api_key_env and vim.env[c.api_key_env]
+	if c.api_key_env and (not key or key == "") then
+		return nil, ("ghost: environment variable %s is not set"):format(c.api_key_env)
+	end
+	local body
+	if backend == "llamacpp" then
+		body = {
+			input_prefix = prefix,
+			input_suffix = suffix,
+			n_predict = c.max_tokens,
+			temperature = c.temperature,
+			stop = stops(n),
+			stream = false,
+			model = c.model,
+		}
+	elseif backend == "ollama" then
+		body = {
+			model = c.model,
+			prompt = prefix,
+			suffix = suffix,
+			stream = false,
+			options = { num_predict = c.max_tokens, temperature = c.temperature, stop = stops(n) },
+		}
+	elseif backend == "fim" then
+		body = {
+			model = c.model,
+			prompt = prefix,
+			suffix = suffix,
+			max_tokens = c.max_tokens,
+			temperature = c.temperature,
+			stop = stops(n),
+		}
+	elseif backend == "chat" then
+		body = {
+			model = c.model,
+			max_tokens = c.max_tokens,
+			temperature = c.temperature,
+			messages = {
+				{ role = "system", content = chat_system(n) },
+				{ role = "user", content = prefix .. CURSOR .. suffix },
+			},
+		}
+	else -- anthropic
+		body = {
+			model = c.model,
+			max_tokens = c.max_tokens,
+			temperature = c.temperature,
+			system = chat_system(n),
+			messages = { { role = "user", content = prefix .. CURSOR .. suffix } },
+		}
+		headers[#headers + 1] = "anthropic-version: 2023-06-01"
+		if key then
+			headers[#headers + 1] = "x-api-key: " .. key
+		end
+	end
+	-- Server-specific fields, e.g. { chat_template_kwargs = { enable_thinking = false } }
+	-- for a llama.cpp reasoning model: it spends max_tokens thinking otherwise.
+	if type(c.extra) == "table" then
+		body = vim.tbl_deep_extend("force", body, c.extra)
+	end
+	if key and backend ~= "anthropic" then
+		headers[#headers + 1] = "Authorization: Bearer " .. key
+	end
+	return { url = url, body = body, headers = headers }
+end
+
+-- Chat models sometimes wrap code in a Markdown fence or an inline code span
+-- despite the prompt. AL has no backticks, so a whole-answer span is markup.
+local function strip_fence(s)
+	local inner = s:match("^%s*```[%w_%-]*\n(.-)\n?```%s*$") or s:match("^%s*`([^`\n]*)`%s*$")
+	return inner or s
+end
+
+-- The completion text in a decoded response (or nil), and whether the server
+-- stopped at the token limit.
+local function parse_response(backend, resp)
+	if type(resp) ~= "table" then
+		return nil
+	end
+	backend = backend or "llamacpp"
+	local text, truncated
+	if backend == "llamacpp" then
+		text = resp.content
+		truncated = resp.stop_type == "limit" or resp.truncated == true
+	elseif backend == "ollama" then
+		text = resp.response
+		truncated = resp.done_reason == "length"
+	elseif backend == "anthropic" then
+		local block = type(resp.content) == "table" and resp.content[1]
+		text = type(block) == "table" and block.text or nil
+		truncated = resp.stop_reason == "max_tokens"
+	else -- fim, chat: OpenAI shapes. Mistral FIM answers like chat; DeepSeek FIM like completions.
+		local choice = type(resp.choices) == "table" and resp.choices[1]
+		if type(choice) == "table" then
+			text = type(choice.message) == "table" and choice.message.content or choice.text
+			truncated = choice.finish_reason == "length"
+		end
+	end
+	if type(text) ~= "string" then
+		return nil
+	end
+	if backend == "chat" or backend == "anthropic" then
+		text = strip_fence(text)
+	end
+	return text, truncated == true
+end
+
+-- ── Completion request ────────────────────────────────────────────────────────
 
 local _pending = nil
 
@@ -142,7 +361,8 @@ local function request(bufnr)
 	for i = math.max(1, row - M.PREFIX_LINES + 2), row do
 		pre[#pre + 1] = all[i]
 	end
-	pre[#pre + 1] = (all[row + 1] or ""):sub(1, col)
+	local before = (all[row + 1] or ""):sub(1, col)
+	pre[#pre + 1] = before
 
 	-- Build suffix: rest of cursor line + next 5 lines
 	local suf = { (all[row + 1] or ""):sub(col + 1) }
@@ -162,35 +382,31 @@ local function request(bufnr)
 	end
 
 	local c = cfg()
-	local payload = vim.fn.json_encode({
-		input_prefix = prefix,
-		input_suffix = suffix,
-		n_predict = c.max_tokens,
-		temperature = c.temperature,
-		-- Stop at the end of the line. safe_completion rejects any newline, and
-		-- with "\n\n" the model wrote past the line end on nearly every request,
-		-- so no suggestion was ever shown.
-		stop = { "\n" },
-		stream = false,
-		model = c.model,
-	})
+	local req, err = build_request(c, prefix, suffix)
+	if not req then
+		vim.notify(err, vim.log.levels.WARN)
+		return
+	end
 
 	local curl_args = { "curl", "-s", "-X", "POST" }
 	if c.insecure then
 		table.insert(curl_args, "-k")
 	end -- self-signed/local-CA HTTPS
 	vim.list_extend(curl_args, {
-		c.endpoint .. "/infill",
+		req.url,
 		"-H",
 		"Content-Type: application/json",
 		"-d",
-		payload,
+		vim.fn.json_encode(req.body),
 		"--max-time",
-		"8",
+		tostring(c.timeout_s),
 	})
+	if #req.headers > 0 then
+		vim.list_extend(curl_args, { "-H", "@-" })
+	end
 
 	local out = {}
-	_pending = vim.fn.jobstart(curl_args, {
+	local job = vim.fn.jobstart(curl_args, {
 		stdout_buffered = true,
 		on_stdout = function(_, data)
 			for _, chunk in ipairs(data) do
@@ -217,14 +433,12 @@ local function request(bufnr)
 					return
 				end
 				local ok, resp = pcall(vim.fn.json_decode, table.concat(out))
-				if not ok or type(resp) ~= "table" then
+				if not ok then
 					return
 				end
-				local text = safe_completion(resp.content)
+				local content, truncated = parse_response(c.backend, resp)
+				local text = safe_completion(content, c.max_lines, before, truncated)
 				if not text then
-					return
-				end
-				if text == "" then
 					return
 				end
 				-- Don't clash with nvim-cmp popup
@@ -236,6 +450,13 @@ local function request(bufnr)
 			end)
 		end,
 	})
+	if job and job > 0 then
+		_pending = job
+		if #req.headers > 0 then
+			vim.fn.chansend(job, table.concat(req.headers, "\n") .. "\n")
+		end
+		pcall(vim.fn.chanclose, job, "stdin")
+	end
 end
 
 -- ── Debounce ──────────────────────────────────────────────────────────────────
@@ -372,12 +593,29 @@ end
 
 -- ── Public API ────────────────────────────────────────────────────────────────
 
+-- The host of a non-local endpoint, or nil for this machine.
+local function remote_host(endpoint)
+	local rest = (endpoint or ""):match("^%a[%w+.-]*://(.*)$") or ""
+	local host = rest:match("^%[([^%]]*)%]") or rest:match("^([^/:]*)") or ""
+	if host == "" or host == "localhost" or host:match("%.localhost$") or host:match("^127%.") or host == "::1" then
+		return nil
+	end
+	return host
+end
+
 function M.toggle()
 	_enabled = not _enabled
 	if _enabled then
 		setup_autocmds()
 		local c = cfg()
 		vim.notify("AL Ghost: ON  [" .. (c.model or c.endpoint) .. "]", vim.log.levels.INFO)
+		local host = remote_host(c.endpoint)
+		if host then
+			vim.notify(
+				("AL Ghost: sends up to %d lines of the buffer to %s on each pause"):format(M.PREFIX_LINES + 5, host),
+				vim.log.levels.WARN
+			)
+		end
 	else
 		cancel()
 		teardown_autocmds()
@@ -404,6 +642,9 @@ M._test = {
 		_enabled = v
 	end,
 	safe_completion = safe_completion,
+	build_request = build_request,
+	parse_response = parse_response,
+	remote_host = remote_host,
 	timer_active = function()
 		return _timer ~= nil
 	end,

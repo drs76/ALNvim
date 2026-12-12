@@ -274,10 +274,60 @@ describe("ghost text (C7)", function()
 		eq("CopyStr(Customer.Name, 1, 10))", ghost._test.safe_completion("CopyStr(Customer.Name, 1, 10))"))
 	end)
 
-	it("rejects multiline completions", function()
-		eq(nil, ghost._test.safe_completion("Customer.Name)\nend;"))
-		eq(nil, ghost._test.safe_completion("Customer.Name)\nprocedure Foo()"))
-		eq(nil, ghost._test.safe_completion("Customer.Name)\r\nend;"))
+	it("keeps one line by default and drops the rest", function()
+		-- A kept line is complete: a newline followed it.
+		eq("Customer.Name)", ghost._test.safe_completion("Customer.Name)\nend;"))
+		eq("Customer.Name)", ghost._test.safe_completion("Customer.Name)\nprocedure Foo()"))
+		eq("Customer.Name)", ghost._test.safe_completion("Customer.Name)\r\nend;"))
+	end)
+
+	it("keeps up to max_lines lines", function()
+		local sc = ghost._test.safe_completion
+		eq("Init();\n    Cust.Insert();", sc("Init();\n    Cust.Insert();\n    Cust.Modify();", 2, "    Cust."))
+		eq("Init();\n    Cust.Insert();", sc("Init();\r\n    Cust.Insert();\r\n\r\n", 5, "    Cust."))
+		-- The cut must not leave a block open.
+		eq(nil, sc("if X then begin\n    Foo();\nend;", 2, "    "))
+	end)
+
+	it("accepts a begin/end block the completion opens and closes", function()
+		local sc = ghost._test.safe_completion
+		eq("if X then begin\n    Foo();\nend;", sc("if X then begin\n    Foo();\nend;", 3, "    "))
+		eq("if X then begin Foo(); end;", sc("if X then begin Foo(); end;"))
+		eq("case X of\n    1: Foo();\nend;", sc("case X of\n    1: Foo();\nend;", 3, ""))
+	end)
+
+	it("rejects an end that closes a block opened before the cursor", function()
+		local sc = ghost._test.safe_completion
+		eq(nil, sc("Foo();\nend;", 2, "    "))
+		eq(nil, sc("end else begin", 1, "    "))
+		eq(nil, sc("    Foo();\n    procedure Bar()", 2, "    "))
+	end)
+
+	it("ignores block keywords in quoted names, strings and comments", function()
+		local sc = ghost._test.safe_completion
+		eq('Rec."Begin Date" := Today;', sc('Rec."Begin Date" := Today;', 1, "    "))
+		eq("Msg('end;'); // begin", sc("Msg('end;'); // begin", 1, "    "))
+	end)
+
+	it("removes indentation the model repeats after an indented cursor", function()
+		local sc = ghost._test.safe_completion
+		eq("Foo();", sc("        Foo();", 1, "        "))
+		eq(" 5;", sc(" 5;", 1, "    X :="))
+		eq("Foo();\n        Bar();", sc("    Foo();\n        Bar();", 2, "        "))
+		-- llama.cpp answers `Customer.` with a whole line indent.
+		eq("Validate(X);", sc("        Validate(X);", 1, "    Customer."))
+	end)
+
+	it("drops the last line of several when the server hit the token limit", function()
+		local sc = ghost._test.safe_completion
+		eq("Foo();\n    Bar();", sc('Foo();\n    Bar();\n    Customer."Primary Con', 3, "    ", true))
+		eq("Foo(", sc("Foo(", 3, "    ", true)) -- one line: kept, as before
+		local pr = ghost._test.parse_response
+		eq({ "x", true }, { pr("llamacpp", { content = "x", stop_type = "limit" }) })
+		eq({ "x", false }, { pr("llamacpp", { content = "x", stop_type = "word" }) })
+		eq({ "x", true }, { pr("ollama", { response = "x", done_reason = "length" }) })
+		eq({ "x", true }, { pr("chat", { choices = { { message = { content = "x" }, finish_reason = "length" } } }) })
+		eq({ "x", true }, { pr("anthropic", { content = { { text = "x" } }, stop_reason = "max_tokens" }) })
 	end)
 
 	it("rejects structural AL completions", function()
@@ -421,6 +471,143 @@ describe("ghost text (C7)", function()
 	it("sends the configured model", function()
 		local _, body = capture_request({ endpoint = "http://127.0.0.1:8081", model = "qwen-fim" })
 		eq("qwen-fim", body.model)
+	end)
+
+	it("shows a multi-line suggestion when max_lines allows it", function()
+		local al = require("al")
+		vim.cmd("enew!")
+		api.nvim_buf_set_lines(0, 0, -1, false, { "begin", "    Customer.Init();", "    ", "end;" })
+		api.nvim_win_set_cursor(0, { 3, 4 })
+		local saved = { js = vim.fn.jobstart, mode = vim.fn.mode, cfg = al.config.ghost }
+		vim.fn.jobstart = function(_, opts)
+			opts.on_stdout(nil, { vim.fn.json_encode({ content = "Customer.Insert();\n    exit(Customer.\"No.\");" }) })
+			opts.on_exit(nil, 0)
+			return 4321
+		end
+		vim.fn.mode = function()
+			return "i"
+		end
+		al.config.ghost = { max_lines = 3 }
+		ghost._test.set_enabled(true)
+		local okc, err = pcall(ghost._test.request, api.nvim_get_current_buf())
+		local marks = {}
+		local shown = vim.wait(200, function()
+			marks = api.nvim_buf_get_extmarks(0, api.nvim_get_namespaces().al_ghost, 0, -1, { details = true })
+			return #marks > 0
+		end, 10)
+		ghost._test.set_enabled(false)
+		vim.fn.jobstart, vim.fn.mode, al.config.ghost = saved.js, saved.mode, saved.cfg
+		ok(okc, err)
+		ok(shown, "a two-line completion with max_lines = 3 showed no ghost")
+		local d = marks[1] and marks[1][4] or {}
+		eq("Customer.Insert();", d.virt_text and d.virt_text[1][1])
+		eq('    exit(Customer."No.");', d.virt_lines and d.virt_lines[1][1][1])
+	end)
+
+	it("builds the request for each backend", function()
+		local br = ghost._test.build_request
+		local base = { endpoint = "https://api.example.com/", max_tokens = 40, temperature = 0.1, model = "m" }
+		local function with(t)
+			return vim.tbl_extend("force", base, t)
+		end
+		local r = br(with({ backend = "llamacpp" }), "PRE", "SUF")
+		eq("https://api.example.com/infill", r.url)
+		eq("PRE", r.body.input_prefix)
+		eq({ "\n" }, r.body.stop)
+		eq({ "\n\n" }, br(with({ backend = "llamacpp", max_lines = 4 }), "P", "S").body.stop)
+
+		r = br(with({ backend = "ollama" }), "PRE", "SUF")
+		eq("https://api.example.com/api/generate", r.url)
+		eq({ "PRE", "SUF", false }, { r.body.prompt, r.body.suffix, r.body.stream })
+		eq(40, r.body.options.num_predict)
+
+		r = br(with({ backend = "fim", path = "/beta/completions" }), "PRE", "SUF")
+		eq("https://api.example.com/beta/completions", r.url)
+		eq({ "PRE", "SUF", "m" }, { r.body.prompt, r.body.suffix, r.body.model })
+
+		r = br(with({ backend = "chat" }), "PRE", "SUF")
+		eq("https://api.example.com/v1/chat/completions", r.url)
+		eq("PRE<CURSOR>SUF", r.body.messages[2].content)
+		eq("system", r.body.messages[1].role)
+
+		r = br(with({ backend = "anthropic" }), "PRE", "SUF")
+		eq("https://api.example.com/v1/messages", r.url)
+		eq("PRE<CURSOR>SUF", r.body.messages[1].content)
+		ok(type(r.body.system) == "string", "no system prompt")
+		ok(vim.tbl_contains(r.headers, "anthropic-version: 2023-06-01"), "no anthropic-version header")
+
+		r = br(with({ backend = "chat", extra = { chat_template_kwargs = { enable_thinking = false } } }), "P", "S")
+		eq(false, r.body.chat_template_kwargs.enable_thinking)
+		eq("m", r.body.model)
+
+		local _, err = br(with({ backend = "nope" }), "P", "S")
+		ok(err and err:find("nope"), "unknown backend not refused")
+	end)
+
+	it("reads the completion from each backend's response", function()
+		local pr = ghost._test.parse_response
+		eq("a", pr("llamacpp", { content = "a" }))
+		eq("b", pr("ollama", { response = "b" }))
+		eq("c", pr("fim", { choices = { { message = { content = "c" } } } }))
+		eq("d", pr("fim", { choices = { { text = "d" } } }))
+		eq("e", pr("chat", { choices = { { message = { content = "```al\ne\n```" } } } }))
+		eq("Commit();", pr("chat", { choices = { { message = { content = "`Commit();`" } } } }))
+		eq("f", pr("anthropic", { content = { { type = "text", text = "f" } } }))
+		eq(nil, pr("chat", { error = { message = "bad key" } }))
+		eq(nil, pr("llamacpp", vim.NIL))
+	end)
+
+	it("passes the API key on stdin, never on the command line", function()
+		local al = require("al")
+		vim.cmd("enew!")
+		api.nvim_buf_set_lines(0, 0, -1, false, { "begin", "    Customer.Insert(false);", "    Customer.Vali", "end;" })
+		api.nvim_win_set_cursor(0, { 3, 17 })
+		local saved = {
+			js = vim.fn.jobstart,
+			mode = vim.fn.mode,
+			send = vim.fn.chansend,
+			close = vim.fn.chanclose,
+			cfg = al.config.ghost,
+			key = vim.env.ALNVIM_TEST_GHOST_KEY,
+		}
+		local argv, sent = nil, {}
+		vim.fn.jobstart = function(args)
+			argv = args
+			return 4321
+		end
+		vim.fn.chansend = function(_, data)
+			sent[#sent + 1] = data
+			return #data
+		end
+		vim.fn.chanclose = function()
+			return 1
+		end
+		vim.fn.mode = function()
+			return "i"
+		end
+		vim.env.ALNVIM_TEST_GHOST_KEY = "sk-secret-123"
+		al.config.ghost = { backend = "chat", endpoint = "https://api.example.com", model = "m", api_key_env = "ALNVIM_TEST_GHOST_KEY" }
+		ghost._test.set_enabled(true)
+		local okc, err = pcall(ghost._test.request, api.nvim_get_current_buf())
+		ghost._test.set_enabled(false)
+		vim.fn.jobstart, vim.fn.mode, vim.fn.chansend, vim.fn.chanclose = saved.js, saved.mode, saved.send, saved.close
+		al.config.ghost, vim.env.ALNVIM_TEST_GHOST_KEY = saved.cfg, saved.key
+		ok(okc, err)
+		ok(argv, "no request sent")
+		for _, a in ipairs(argv) do
+			ok(not a:find("sk-secret-123", 1, true), "the API key is on the curl command line")
+		end
+		ok(vim.tbl_contains(argv, "@-"), "curl does not read headers from stdin")
+		ok(table.concat(sent):find("Authorization: Bearer sk-secret-123", 1, true), "the key was not sent on stdin")
+	end)
+
+	it("warns that a remote endpoint receives the buffer", function()
+		local rh = ghost._test.remote_host
+		eq(nil, rh("http://localhost:8080"))
+		eq(nil, rh("http://127.0.0.1:8081"))
+		eq(nil, rh("http://[::1]:8080"))
+		eq("api.anthropic.com", rh("https://api.anthropic.com"))
+		eq("larry.home.arpa", rh("https://larry.home.arpa:11443/v1"))
 	end)
 
 	it("sends at most PREFIX_LINES lines above the cursor", function()
