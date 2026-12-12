@@ -206,7 +206,6 @@ vim.keymap.set("n", "<leader>aB", "<cmd>ALSelectBrowser<CR>",   vim.tbl_extend("
 vim.keymap.set("n", "<leader>am", "<cmd>ALMcpSetup<CR>",        vim.tbl_extend("force", opts, { desc = "AL: Configure MCP server for Claude Code" }))
 vim.keymap.set("n", "<leader>aM", "<cmd>ALMcpStatus<CR>",       vim.tbl_extend("force", opts, { desc = "AL: Show configured AL MCP entries" }))
 vim.keymap.set("n", "<leader>ai", "<cmd>ALClaude<CR>",          vim.tbl_extend("force", opts, { desc = "AL: Claude Code agent (terminal, project root)" }))
-vim.keymap.set("n", "<leader>ak", "<cmd>ALPi<CR>",             vim.tbl_extend("force", opts, { desc = "AL: Pi agent (terminal, project root)" }))
 vim.keymap.set("n", "<leader>ad", function()
   -- Under Catnip: its navigator. Otherwise Telescope or the location list.
   if require("al.host").buffer_diagnostics(0) then return end

@@ -73,16 +73,4 @@ function M.claude()
   return open_term(require("al").config.agent.claude_cmd, "Claude Code")
 end
 
--- Pi (local ollama via the LAN HTTPS proxy, or any provider; free).
-function M.pi()
-  local a = require("al").config.agent
-  local cmd = a.pi_cmd
-  if not cmd then
-    cmd = { "pi", "-e", vim.fn.expand(a.pi_provider), "--model", a.pi_model }
-  end
-  -- TLS / other env is user-supplied via agent.pi_env (see docs/pi-setup.md).
-  local env = (a.pi_env and next(a.pi_env)) and a.pi_env or nil
-  return open_term(cmd, "Pi", env)
-end
-
 return M

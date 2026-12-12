@@ -146,8 +146,6 @@ local ACTIONS = {
     cmd = "ALMcpStatus" },
   { group = "Configuration", name = "Claude Code",              key = "<leader>ai",  desc = "Open Claude Code agent in a terminal split at the project root",
     cmd = "ALClaude" },
-  { group = "Configuration", name = "Pi Agent",                 key = "<leader>ak",  desc = "Open Pi agent in a terminal split at the project root",
-    cmd = "ALPi" },
 
   -- Files ----------------------------------------------------------------
   { group = "Files", name = "Open app.json",            key = "<leader>ao",  desc = "Open project app.json",
