@@ -660,6 +660,8 @@ Writes **`<project>/.claude/settings.json`** to spawn `al launchmcpserver` via s
 
 **Never write user-facing JSON with bare `json_encode` + `writefile`** — that emits one line and flattens the user's formatting. `<project>/.claude/settings.json` and `.vscode/alnvim.json` go through `require("al.json").write(path, data)`, which indents the encoder's output. `mcp.configure()` also `vim.deep_equal`-checks the existing entry and skips the write when unchanged, because `auto_mcp` calls it on every `LspAttach`. `auto_mcp = true` (default) calls `mcp.configure(root)` once per client on `LspAttach`. Restart Claude Code / run `/mcp` to pick up changes. 13 MCP tools on tool 30.0.42 (`tools/list`, verified 2026-11-15): `al_addproject`, `al_build`, `al_compile`, `al_downloadsymbols`, `al_getdiagnostics`, `al_getnextobjectid`, `al_getpackagedependencies`, `al_inspectpage`, `al_publish`, `al_searchtranslations`, `al_symbolrelations`, `al_symbolsearch`, `al_writetranslation`.
 
+**Other MCP servers in AL projects only** (`setup({ mcp = { servers = { fff = { command = "~/.local/bin/fff-mcp" } } } })`, 2026-12-12). A server in the user-scope Claude config starts in every Claude Code session and indexes that session's folder: a user-scope `fff-mcp` held 1.5 GiB per session started in `$HOME`. `:ALMcpSetup` writes each entry (key = server name; `command` with `~` expanded, `args`, optional `env`) beside `al:<name>`; **auto_mcp does not** (`configure(root, { extras = true })` only from the command), `:ALMcpRemove` removes them, `:ALMcpStatus` lists them for the project. Guard: `tests/mcp_spec.lua` "mcp extra servers".
+
 **Proxy entries (opt-in, tool 30+).** `setup({ mcp = { profiling = true, snapshot = true } })`
 (both default off — each is one more process per Claude Code session) makes `configure(root)`
 also write `al-profiling:<name>` (`al launchprofilingmcpproxy … --profilefolder <root>/.profiles`)
@@ -1035,7 +1037,7 @@ vim.lsp.log.set_level(vim.log.levels.DEBUG)  -- log at vim.lsp.get_log_path()
 
 ## Tests
 
-`tests/run.sh` — dependency-free suite (506 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
+`tests/run.sh` — dependency-free suite (511 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
 
 ```bash
 tests/run.sh

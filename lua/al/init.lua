@@ -110,7 +110,11 @@ M.defaults = {
   -- API/OData port (launch.json `mcpServicePort`, default 7047) — not the dev
   -- port. UserPassword credentials are referenced as ${AL_BC_USERNAME} /
   -- ${AL_BC_PASSWORD} in the entry's env, never written as values.
-  mcp = { profiling = false, snapshot = false },
+  --   servers   — other MCP servers to run in AL projects only, written by
+  --               :ALMcpSetup (never by auto_mcp), removed by :ALMcpRemove:
+  --               servers = { fff = { command = "~/.local/bin/fff-mcp" } }
+  --               Entry: { command, args?, env? }; the key is the server name.
+  mcp = { profiling = false, snapshot = false, servers = {} },
 
   -- Automatically start the AL LSP when Neovim opens inside an AL project root
   -- (i.e. app.json exists in the current working directory). Enables diagnostics

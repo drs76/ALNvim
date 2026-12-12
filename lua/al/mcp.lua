@@ -101,6 +101,30 @@ local function is_own_key(k)
   return k:match("^al:") or k:match("^al%-profiling:") or k:match("^al%-snapshot:")
 end
 
+-- Other MCP servers the user wants in AL projects only:
+-- setup({ mcp = { servers = { fff = { command = "~/.local/bin/fff-mcp" } } } }).
+--
+-- A server in the user-scope Claude config starts in *every* Claude Code
+-- session and indexes that session's folder; a file finder started in $HOME
+-- held 1.5 GiB per session. Written here, it starts only in the projects where
+-- :ALMcpSetup put it. Only the explicit command writes them (auto_mcp on
+-- LspAttach does not), so opening an AL file never adds one by itself.
+-- Returns { [name] = { command, args, env? } }, `~` expanded.
+local function extra_servers()
+  local opt = type(require("al").config.mcp) == "table" and require("al").config.mcp or {}
+  local out = {}
+  for name, s in pairs(type(opt.servers) == "table" and opt.servers or {}) do
+    if type(s) == "table" and type(s.command) == "string" and s.command ~= "" then
+      out[name] = {
+        command = vim.fn.expand(s.command),
+        args    = s.args or {},
+        env     = (type(s.env) == "table" and next(s.env)) and s.env or nil,
+      }
+    end
+  end
+  return out
+end
+
 -- Args for a proxy entry: the subcommand plus connection flags from a launch
 -- configuration on the *MCP service* port (altool.mcp_port — the API/OData
 -- port, 7047 by default, never the dev port 7049 the other commands use).
@@ -175,7 +199,10 @@ end
 
 -- Add or update the MCP server entry for the given project root.
 -- Writes <root>/.claude/settings.json. Returns true on success, false on error.
-function M.configure(root)
+-- opts.extras: also write the setup({ mcp = { servers } }) entries (:ALMcpSetup
+-- passes it; auto_mcp does not).
+function M.configure(root, opts)
+  opts = opts or {}
   if not root then
     vim.notify("AL MCP: no project root provided", vim.log.levels.WARN)
     return false
@@ -205,6 +232,9 @@ function M.configure(root)
   end
 
   local wanted = proxy_entries(root)
+  if opts.extras then
+    for name, entry in pairs(extra_servers()) do wanted[name] = entry end
+  end
   wanted[entry_key(root)] = { command = al_binary(), args = build_args(root) }
 
   -- auto_mcp calls this on every LspAttach. Skip the write (and the notify) when
@@ -242,10 +272,12 @@ function M.deconfigure(root)
       .. " — not modifying it.", vim.log.levels.ERROR)
     return
   end
-  -- Remove every entry this module may have written: the project server and
-  -- both proxies, whether or not they are currently opted in.
+  -- Remove every entry this module may have written: the project server, both
+  -- proxies (opted in or not) and the configured extra servers.
+  local keys = all_keys(root)
+  vim.list_extend(keys, vim.tbl_keys(extra_servers()))
   local removed = {}
-  for _, key in ipairs(all_keys(root)) do
+  for _, key in ipairs(keys) do
     if type(settings.mcpServers) == "table" and settings.mcpServers[key] then
       settings.mcpServers[key] = nil
       removed[#removed + 1] = key
@@ -277,11 +309,12 @@ end
 --
 -- Returns (project_entries, global_entries), each { key, command, args, path }.
 function M.status(root)
-  local function collect(path)
+  local extras = extra_servers()
+  local function collect(path, with_extras)
     local out = {}
     -- Read-only: an unparseable file just reports nothing rather than erroring.
     for k, v in pairs((read_settings(path) or {}).mcpServers or {}) do
-      if is_own_key(k) then
+      if is_own_key(k) or (with_extras and extras[k]) then
         out[#out + 1] = { key = k, command = v.command, args = v.args, path = path }
       end
     end
@@ -290,11 +323,12 @@ function M.status(root)
     table.sort(out, function(a, b) return rank(a.key) < rank(b.key) end)
     return out
   end
-  local project = root and collect(settings_path(root)) or {}
+  local project = root and collect(settings_path(root), true) or {}
   return project, collect(GLOBAL_SETTINGS)
 end
 
 M._test = { build_args = build_args, proxy_args = proxy_args, proxy_env = proxy_env,
-            proxy_entries = proxy_entries, all_keys = all_keys }
+            proxy_entries = proxy_entries, all_keys = all_keys,
+            extra_servers = extra_servers }
 
 return M

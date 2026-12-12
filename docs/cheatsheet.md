@@ -349,7 +349,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALRunObject` | Open the object declared in the buffer in the web client |
 | `:ALOpenAppJson` / `:ALOpenLaunchJson` | Edit `app.json` / `.vscode/launch.json` |
 | `:ALSelectCops` / `:ALSelectBrowser` | Code cop picker / browser picker (`.vscode/alnvim.json`) |
-| `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json` |
+| `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json`; `:ALMcpSetup` also writes `setup({ mcp = { servers } })` (e.g. fff) |
 | `:ALClaude` / `:ALPi` | AI agent in a terminal split at the project root (`:ALOllamaChat` = alias of `:ALClaude`) |
 | `:ALGhostToggle` | Toggle Ollama ghost completions |
 | `:ALInlayHints` | Toggle LSP inlay hints for this buffer |
