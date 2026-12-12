@@ -113,7 +113,7 @@
 |---|---|
 | `<Space>ai` | Claude Code in a terminal split at the project root (`:ALClaude`) |
 | `<Space>ak` | Pi agent in a terminal split (`:ALPi`) |
-| `<Space>aI` | Toggle inline ghost completions (Ollama FIM); `<M-l>` accepts |
+| `<Space>aI` | Toggle inline ghost completions (llama.cpp FIM); `<M-l>` accepts |
 
 ---
 
@@ -351,7 +351,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALSelectCops` / `:ALSelectBrowser` | Code cop picker / browser picker (`.vscode/alnvim.json`) |
 | `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json`; `:ALMcpSetup` also writes `setup({ mcp = { servers } })` (e.g. fff) |
 | `:ALClaude` / `:ALPi` | AI agent in a terminal split at the project root (`:ALOllamaChat` = alias of `:ALClaude`) |
-| `:ALGhostToggle` | Toggle Ollama ghost completions |
+| `:ALGhostToggle` | Toggle ghost completions (llama.cpp `/infill`) |
 | `:ALInlayHints` | Toggle LSP inlay hints for this buffer |
 | `:ALReindex` | Restart the tool's language server (re-reads `.alpackages`); EditorServices: re-send `al/setActiveWorkspace` |
 | `:ALClearCredentials` | Forget session-cached BC credentials |

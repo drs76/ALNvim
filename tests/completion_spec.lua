@@ -381,6 +381,48 @@ describe("ghost text (C7)", function()
 		ok(shown, "a completion that ran past the line end showed no ghost")
 	end)
 
+	-- Runs one request with the given ghost config; returns the curl URL and the
+	-- decoded payload.
+	local function capture_request(ghost_cfg)
+		local al = require("al")
+		vim.cmd("enew!")
+		api.nvim_buf_set_lines(0, 0, -1, false, { "begin", "    Customer.Insert(false);", "    Customer.Vali", "end;" })
+		api.nvim_win_set_cursor(0, { 3, 17 })
+		local saved = { js = vim.fn.jobstart, mode = vim.fn.mode, cfg = al.config.ghost }
+		local url, body
+		vim.fn.jobstart = function(args)
+			for i, a in ipairs(args) do
+				if a == "-d" then
+					body = vim.fn.json_decode(args[i + 1])
+				elseif a:match("^https?://") then
+					url = a
+				end
+			end
+			return 4321
+		end
+		vim.fn.mode = function()
+			return "i"
+		end
+		al.config.ghost = ghost_cfg
+		ghost._test.set_enabled(true)
+		local okc, err = pcall(ghost._test.request, api.nvim_get_current_buf())
+		ghost._test.set_enabled(false)
+		vim.fn.jobstart, vim.fn.mode, al.config.ghost = saved.js, saved.mode, saved.cfg
+		ok(okc, err)
+		return url, body
+	end
+
+	it("defaults to a llama.cpp server, which has /infill", function()
+		local url, body = capture_request(nil)
+		eq("http://localhost:8080/infill", url, "the default endpoint is not llama-server's port")
+		eq(nil, body.model, "a model was sent that nobody configured")
+	end)
+
+	it("sends the configured model", function()
+		local _, body = capture_request({ endpoint = "http://127.0.0.1:8081", model = "qwen-fim" })
+		eq("qwen-fim", body.model)
+	end)
+
 	it("sends at most PREFIX_LINES lines above the cursor", function()
 		vim.cmd("enew!")
 		local lines = {}

@@ -76,7 +76,7 @@ local ACTIONS = {
   -- Refactor / Code ------------------------------------------------------
   { group = "Refactor / Code", name = "Inlay Hints",                key = "",            desc = "Toggle LSP inlay hints for this buffer (needs inlayHintProvider)",
     cmd = "ALInlayHints" },
-  { group = "Refactor / Code", name = "Ghost Toggle",               key = "<leader>aI",  desc = "Toggle inline AI ghost completions (Ollama FIM, accept with <M-l>)",
+  { group = "Refactor / Code", name = "Ghost Toggle",               key = "<leader>aI",  desc = "Toggle inline AI ghost completions (llama.cpp FIM, accept with <M-l>)",
     cmd = "ALGhostToggle" },
   { group = "Refactor / Code", name = "Rename Object",             key = "grn",         desc = "Rename quoted identifier (object/field name) across all project .al files",
     cmd = "ALRenameObject" },

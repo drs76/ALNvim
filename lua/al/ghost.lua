@@ -18,8 +18,13 @@ local _last = nil -- { text, row, col, bufnr } of visible ghost
 -- Inline FIM completions. Override via
 -- require("al").setup({ ghost = { endpoint = ..., model = ... } }).
 local DEFAULTS = {
-	endpoint = "http://localhost:11434", -- Ollama /api/generate base (point at your server)
-	model = "qwen2.5-coder", -- any FIM-capable code model on that server
+	-- llama.cpp server (llama-server) base URL; its default port is 8080. The
+	-- request goes to <endpoint>/infill, which Ollama does not have: the old
+	-- default (Ollama, port 11434) could never answer.
+	endpoint = "http://localhost:8080",
+	-- Sent as "model" when set (a llama.cpp router picks the model by it).
+	-- nil: the server answers with the model it loaded.
+	model = nil,
 	debounce_ms = 600,
 	max_tokens = 80,
 	temperature = 0.1,
@@ -167,6 +172,7 @@ local function request(bufnr)
 		-- so no suggestion was ever shown.
 		stop = { "\n" },
 		stream = false,
+		model = c.model,
 	})
 
 	local curl_args = { "curl", "-s", "-X", "POST" }
@@ -370,7 +376,8 @@ function M.toggle()
 	_enabled = not _enabled
 	if _enabled then
 		setup_autocmds()
-		vim.notify("AL Ghost: ON  [" .. cfg().model .. "]", vim.log.levels.INFO)
+		local c = cfg()
+		vim.notify("AL Ghost: ON  [" .. (c.model or c.endpoint) .. "]", vim.log.levels.INFO)
 	else
 		cancel()
 		teardown_autocmds()
