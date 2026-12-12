@@ -882,8 +882,8 @@ vim.api.nvim_create_user_command("ALMcpSetup", function(opts)
     vim.notify("AL MCP: no project root found (missing app.json)", vim.log.levels.ERROR)
     return
   end
-  require("al.mcp").configure(root)
-end, { nargs = "?", complete = "dir", desc = "Configure AL MCP server for Claude Code" })
+  require("al.mcp").configure(root, { extras = true })
+end, { nargs = "?", complete = "dir", desc = "Configure AL MCP server (and setup's mcp.servers) for Claude Code" })
 
 vim.api.nvim_create_user_command("ALMcpRemove", function(opts)
   local root = (opts.args ~= "" and opts.args) or require("al.lsp").get_root()

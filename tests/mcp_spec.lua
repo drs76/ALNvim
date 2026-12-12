@@ -291,3 +291,60 @@ describe("mcp.status", function()
     eq({}, proj)
   end)
 end)
+
+-- setup({ mcp = { servers } }): other MCP servers kept out of the user-scope
+-- Claude config, so they start only in AL projects. A user-scope fff-mcp
+-- started in every Claude Code session and held 1.5 GiB indexing $HOME.
+describe("mcp extra servers", function()
+  local FFF = { fff = { command = "~/.local/bin/fff-mcp" } }
+
+  it("expands ~ and defaults args to an empty list", function()
+    with_mcp({ servers = FFF }, function()
+      local s = mcp._test.extra_servers()
+      eq(vim.fn.expand("~/.local/bin/fff-mcp"), s.fff.command)
+      eq({}, s.fff.args)
+      eq(nil, s.fff.env)
+    end)
+  end)
+
+  it("skips an entry without a command", function()
+    with_mcp({ servers = { bad = { args = { "x" } } } }, function()
+      eq({}, mcp._test.extra_servers())
+    end)
+  end)
+
+  if not HAVE_AL then
+    it("SKIPPED write-path — ~/.dotnet/tools/al not installed", function() end)
+    return
+  end
+
+  it("auto_mcp's configure(root) does not write them", function()
+    with_mcp({ servers = FFF }, function()
+      local root = project()
+      ok(mcp.configure(root))
+      eq(nil, settings(root).mcpServers.fff)
+    end)
+  end)
+
+  it(":ALMcpSetup's configure(root, { extras = true }) writes them beside al:<name>", function()
+    with_mcp({ servers = FFF }, function()
+      local root = project()
+      ok(mcp.configure(root, { extras = true }))
+      local s = settings(root).mcpServers
+      eq(vim.fn.expand("~/.local/bin/fff-mcp"), s.fff.command)
+      ok(s["al:" .. vim.fn.fnamemodify(root, ":t")], "al:<name> entry missing")
+    end)
+  end)
+
+  it("status lists them for the project and deconfigure removes them", function()
+    with_mcp({ servers = FFF }, function()
+      local root = project()
+      mcp.configure(root, { extras = true })
+      local keys = {}
+      for _, e in ipairs((mcp.status(root))) do keys[e.key] = true end
+      ok(keys.fff, "status should list fff")
+      mcp.deconfigure(root)
+      eq(nil, settings(root))
+    end)
+  end)
+end)
