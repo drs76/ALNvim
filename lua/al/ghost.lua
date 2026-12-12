@@ -1,5 +1,4 @@
--- Inline AI ghost-text completions via an Ollama FIM endpoint.
--- Uses fill-in-middle (FIM) via /api/generate with prefix+suffix context.
+-- Inline AI ghost-text completions via llama.cpp FIM (/infill).
 -- Toggle: :ALGhostToggle / <leader>aI
 -- Accept: <M-l> (insert mode, buffer-local in AL files)
 
@@ -16,7 +15,7 @@ local _last = nil -- { text, row, col, bufnr } of visible ghost
 
 -- ── Defaults (override via require("al").setup({ ghost = { ... } })) ─────────
 
--- Inline FIM ghost completions from an Ollama server. Override via
+-- Inline FIM completions. Override via
 -- require("al").setup({ ghost = { endpoint = ..., model = ... } }).
 local DEFAULTS = {
 	endpoint = "http://localhost:11434", -- Ollama /api/generate base (point at your server)
@@ -94,6 +93,31 @@ function M.accept()
 end
 
 -- ── Completion request ────────────────────────────────────────────────────────
+-- Conservative inline completion filter.
+-- Never accept a multiline or structural AL completion.
+local function safe_completion(content)
+	if type(content) ~= "string" then
+		return nil
+	end
+	-- Reject rather than truncate: the response may be incomplete.
+	if content:find("\n", 1, true) or content:find("\r", 1, true) then
+		return nil
+	end
+	local text = vim.trim(content)
+	if text == "" then
+		return nil
+	end
+	local lower = text:lower()
+	if
+		lower:find("%f[%a]procedure%f[%A]")
+		or lower:find("%f[%a]trigger%f[%A]")
+		or lower:find("%f[%a]begin%f[%A]")
+		or lower:find("%f[%a]end%s*;")
+	then
+		return nil
+	end
+	return text
+end
 
 local _pending = nil
 
@@ -138,7 +162,10 @@ local function request(bufnr)
 		input_suffix = suffix,
 		n_predict = c.max_tokens,
 		temperature = c.temperature,
-		stop = { "\n\n" },
+		-- Stop at the end of the line. safe_completion rejects any newline, and
+		-- with "\n\n" the model wrote past the line end on nearly every request,
+		-- so no suggestion was ever shown.
+		stop = { "\n" },
 		stream = false,
 	})
 
@@ -187,7 +214,10 @@ local function request(bufnr)
 				if not ok or type(resp) ~= "table" then
 					return
 				end
-				local text = vim.trim(resp.content or "")
+				local text = safe_completion(resp.content)
+				if not text then
+					return
+				end
 				if text == "" then
 					return
 				end
@@ -206,8 +236,8 @@ end
 
 local _timer = nil
 
-local function trigger()
-	if not _enabled then
+local function trigger(bufnr)
+	if not _enabled or api.nvim_get_current_buf() ~= bufnr or vim.fn.mode() ~= "i" then
 		return
 	end
 	clear()
@@ -216,7 +246,6 @@ local function trigger()
 		_timer:close()
 		_timer = nil
 	end
-	local bufnr = api.nvim_get_current_buf()
 	local c = cfg()
 	local t = vim.uv.new_timer()
 	_timer = t
@@ -272,14 +301,51 @@ local function hook_cmp()
 	_cmp_hooked = true
 end
 
+-- Track one on_lines listener per loaded AL buffer while enabled. A generation
+-- invalidates old callbacks across rapid OFF/ON toggles; stale listeners detach
+-- themselves on their next buffer change rather than triggering a request.
+local _attached = {}
+local _generation = 0
+
+local function attach_buffer(bufnr)
+	if not _enabled or _attached[bufnr] or not api.nvim_buf_is_valid(bufnr) then
+		return
+	end
+	if not api.nvim_buf_get_name(bufnr):lower():match("%.al$") then
+		return
+	end
+
+	local generation = _generation
+	local attached = api.nvim_buf_attach(bufnr, false, {
+		on_lines = function(_, changed_bufnr)
+			if not _enabled or generation ~= _generation then
+				return true -- detach this obsolete callback
+			end
+			-- on_lines is a fast callback: do not call vim.fn or manipulate UI here.
+			vim.schedule(function()
+				if _enabled and generation == _generation and api.nvim_buf_is_valid(changed_bufnr) then
+					trigger(changed_bufnr)
+				end
+			end)
+		end,
+		on_detach = function(_, detached_bufnr)
+			if generation == _generation then
+				_attached[detached_bufnr] = nil
+			end
+		end,
+	})
+	if attached then
+		_attached[bufnr] = true
+	end
+end
+
 local function setup_autocmds()
 	hook_cmp()
 	local grp = api.nvim_create_augroup("ALGhost", { clear = true })
-	api.nvim_create_autocmd("TextChangedI", {
+	api.nvim_create_autocmd("BufEnter", {
 		group = grp,
-		pattern = "*.al",
-		callback = function()
-			trigger()
+		callback = function(e)
+			attach_buffer(e.buf)
 		end,
 	})
 	api.nvim_create_autocmd({ "InsertLeave", "BufLeave" }, {
@@ -289,10 +355,13 @@ local function setup_autocmds()
 			cancel()
 		end,
 	})
+	attach_buffer(api.nvim_get_current_buf())
 end
 
 local function teardown_autocmds()
 	api.nvim_create_augroup("ALGhost", { clear = true })
+	_generation = _generation + 1
+	_attached = {}
 end
 
 -- ── Public API ────────────────────────────────────────────────────────────────
@@ -326,6 +395,10 @@ M._test = {
 	end,
 	set_enabled = function(v)
 		_enabled = v
+	end,
+	safe_completion = safe_completion,
+	timer_active = function()
+		return _timer ~= nil
 	end,
 }
 
