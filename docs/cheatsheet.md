@@ -114,6 +114,8 @@
 | `<Space>ai` | Claude Code in a terminal split at the project root (`:ALClaude`) |
 | `<Space>ak` | Pi agent in a terminal split (`:ALPi`) |
 | `<Space>aI` | Toggle inline ghost completions (llama.cpp FIM); `<M-l>` accepts |
+| `<Space>aE` | Explain the procedure under the cursor or the selection (AI); answer in a view |
+| `<Space>acw` | Write a procedure from a description (AI); `<M-l>` inserts the preview, `<Esc>` discards |
 
 ---
 
@@ -352,6 +354,8 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json`; `:ALMcpSetup` also writes `setup({ mcp = { servers } })` (e.g. fff) |
 | `:ALClaude` / `:ALPi` | AI agent in a terminal split at the project root (`:ALOllamaChat` = alias of `:ALClaude`) |
 | `:ALGhostToggle` | Toggle ghost completions (llama.cpp `/infill`) |
+| `:ALExplain` | Explain the procedure under the cursor, or the lines of a range (AI). The buffer does not change |
+| `:ALWriteProcedure [description]` | Write one procedure (AI). Preview, `<M-l>` inserts, then a compile check |
 | `:ALInlayHints` | Toggle LSP inlay hints for this buffer |
 | `:ALReindex` | Restart the tool's language server (re-reads `.alpackages`); EditorServices: re-send `al/setActiveWorkspace` |
 | `:ALClearCredentials` | Forget session-cached BC credentials |

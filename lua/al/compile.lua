@@ -516,7 +516,9 @@ end
 -- Debounced analyze. BufWritePost fires per save, and analyze_diagnostics runs a
 -- full-project alc pass; on a burst of saves (:wa, formatter round-trips, rapid
 -- edits) that queued one rebuild per file. Coalesce them into a single run.
-function M.analyze_soon(project_dir, delay_ms)
+-- on_done(qf): passed to the pass this call starts. A later analyze_soon for
+-- the same root replaces the timer, and the callback with it.
+function M.analyze_soon(project_dir, delay_ms, on_done)
   local a = analyze_state(project_dir)
   if a.timer then
     a.timer:stop()
@@ -533,7 +535,7 @@ function M.analyze_soon(project_dir, delay_ms)
       if a.timer ~= t then return end
       a.timer = nil
       if not t:is_closing() then t:close() end
-      M.analyze_diagnostics(project_dir)
+      M.analyze_diagnostics(project_dir, on_done)
     end))
 end
 

@@ -39,6 +39,7 @@ commands is [cheatsheet.md](cheatsheet.md). Agent-facing rules live in
 | Host options: `statusline`, `format_on_save`, per-root status, picker once per directory | 🟢 live | `tests/options_spec.lua`, 2026-11-22. Defaults unchanged; the Catnip config sets nothing yet (requests R1 and Q1) |
 | Completion: `al_ids` cmp source, cmp sources set once, capabilities, ghost/cmp | 🟢 live | `tests/completion_spec.lua` against a fake cmp. With the real config (2026-11-22) the AL sources of Catnip win, so `al_ids` is not used there yet |
 | Ghost backends and suggestions of more than one line | 🟢 live | llama.cpp `/infill` and OpenAI-compatible chat checked live on 2026-12-12 against llama-server. Ollama, OpenAI-style FIM and Anthropic have tests with sample answers only |
+| AI assist: `:ALExplain`, `:ALWriteProcedure` | 🟢 live | `tests/assist_spec.lua`. Checked live on 2026-12-12 against llama-server through the chat API, native host: the explain view, and one procedure inserted and compiled. No live check under Catnip or with Anthropic |
 | Pickers: `picker` option, `actions.list()` | 🟢 live | `tests/pickers_spec.lua`, 2026-11-22. Explorer, grep and diff stay on Telescope |
 | Windows | 🟡 best effort | All OS calls go through `platform.lua`. No CI on Windows |
 | GitHub wiki | ⚪ retired 2026-11-15 | Home page points at this handbook |
@@ -231,7 +232,7 @@ one with its public functions. The groups:
 | Toolchain | `altool`, `ext`, `platform`, `install`, `update` |
 | Project | `lsp` (root, app.json, probing paths), `connection`, `ids`, `project`, `namespace` |
 | Build and deploy | `compile`, `publish`, `symbols`, `tests`, `mcp`, `profile`, `debug` |
-| Language | `agentic_lsp`, `basedef`, `codeactions`, `fixes`, `refactor`, `textobj`, `snippets`, `ghost` |
+| Language | `agentic_lsp`, `basedef`, `codeactions`, `fixes`, `refactor`, `textobj`, `snippets`, `ghost`, `ai`, `assist` |
 | Scaffolding | `wizard`, `layout`, `cops` |
 | UI | `host` (the only module that knows about Catnip), `explorer`, `diff`, `actions`, `status`, `preview`, `help`, `agent`, `startup` |
 
