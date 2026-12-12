@@ -1214,6 +1214,21 @@ end, {
   desc = "AL: Toggle inline AI ghost completions (llama.cpp FIM)",
 })
 
+-- One-shot AI commands on the ghost backends (lua/al/assist.lua).
+vim.api.nvim_create_user_command("ALExplain", function(o)
+  require("al.assist").explain({ range = o.range > 0 and { o.line1, o.line2 } or nil })
+end, {
+  range = true,
+  desc = "AL: Explain the procedure under the cursor or the selected lines (AI, read-only)",
+})
+
+vim.api.nvim_create_user_command("ALWriteProcedure", function(o)
+  require("al.assist").write_procedure(o.args)
+end, {
+  nargs = "*",
+  desc = "AL: Write one procedure from a description (AI); preview, <M-l> inserts",
+})
+
 vim.api.nvim_create_user_command("ALActions", function()
   require("al.actions").picker()
 end, {

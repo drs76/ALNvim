@@ -284,6 +284,12 @@ vim.keymap.set("n", "<leader>aI", "<cmd>ALGhostToggle<CR>",
 vim.keymap.set("i", "<M-l>", function()
   require("al.ghost").accept()
 end, vim.tbl_extend("force", opts, { desc = "AL: Accept ghost text completion" }))
+vim.keymap.set("n", "<leader>aE", "<cmd>ALExplain<CR>",
+  vim.tbl_extend("force", opts, { desc = "AL: Explain the procedure under the cursor (AI)" }))
+vim.keymap.set("x", "<leader>aE", ":ALExplain<CR>",
+  vim.tbl_extend("force", opts, { desc = "AL: Explain the selected lines (AI)" }))
+vim.keymap.set("n", "<leader>acw", "<cmd>ALWriteProcedure<CR>",
+  vim.tbl_extend("force", opts, { desc = "AL: Write a procedure from a description (AI)" }))
 vim.keymap.set("n", "grn",        "<cmd>ALRenameObject<CR>",
   vim.tbl_extend("force", opts, { desc = "AL: Rename quoted identifier project-wide (falls back to LSP rename)" }))
 vim.keymap.set("n", "<leader>rn", "<cmd>ALRenameObject<CR>",

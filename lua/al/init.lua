@@ -178,6 +178,15 @@ M.defaults = {
     claude_cmd  = { "claude" },
   },
 
+  -- One-shot AI commands (:ALExplain, :ALWriteProcedure; lua/al/assist.lua).
+  -- Same keys as `ghost`: backend, endpoint, path, model, api_key_env, extra,
+  -- temperature, insecure — a key not set here comes from `ghost`, so one model
+  -- setup serves both. Own defaults: max_tokens = 1024, timeout_s = 90,
+  -- check = true (:ALWriteProcedure writes the buffer and compiles once).
+  -- These commands need a chat API: a ghost backend of "llamacpp" or "ollama"
+  -- becomes "chat" on the same endpoint (/v1/chat/completions).
+  assist = {},
+
   -- Lua code actions (lua/al/codeactions.lua) — :ALAddPublishers options.
   codeactions = {
     publisher_var_params  = true,   -- pass every parameter to the publishers as `var`
