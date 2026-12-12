@@ -48,7 +48,7 @@ ALNvim is a Neovim plugin (Lua) for Business Central AL, loaded via `vim.pack.ad
 | `lua/al/project.lua` | `:ALNewProject` — AL Go! scaffold, built-in Hello World or extension templates |
 | `lua/al/agent.lua` | `:ALClaude` — AI agent terminal at the project root, one per (command, root) in `M._terms`; float under Catnip (`host.float_for`), `botright vsplit` natively |
 | `lua/al/textobj.lua` | `af`/`if` procedure and `aF`/`iF` block text objects |
-| `lua/al/ghost.lua` | Inline FIM ghost completions from llama.cpp `/infill` (`:ALGhostToggle`, `<M-l>` accept); cleared on cmp `menu_opened`; prefix capped at `M.PREFIX_LINES` (150) |
+| `lua/al/ghost.lua` | Inline ghost completions — llama.cpp `/infill` by default; Ollama, OpenAI FIM, OpenAI-compatible chat, Anthropic (`ghost.backend`); `max_lines` (`:ALGhostToggle`, `<M-l>` accept); cleared on cmp `menu_opened`; prefix capped at `M.PREFIX_LINES` (150) |
 | `ftdetect/al.vim` | `filetype=al` for `*.al`, `*.dal` |
 | `ftplugin/al.lua` | Buffer-local settings and keymaps |
 | `syntax/al.vim` | Vim syntax highlighting from `alsyntax.tmlanguage` |
@@ -1093,4 +1093,18 @@ Per-machine Pi + Ollama setup (Node 22, provider extension, HTTPS/TLS) — see `
 
 
 ## Ghost completions
-`lua/al/ghost.lua` — inline FIM ghost text from a llama.cpp server, `POST <endpoint>/infill` (`<leader>aI` toggle, `<M-l>` accept). The ghost clears when the cmp menu opens (`cmp.event:on("menu_opened")`, hooked on toggle); it only checked `cmp.visible()` when a suggestion arrived, so a menu opened later showed both. The FIM prefix is at most `M.PREFIX_LINES` (150) lines ending at the cursor — the whole file above the cursor was sent (prompt time on the model server was not timed). Defaults to `http://localhost:8080` (llama-server's port) and no `model`; override `ghost = { endpoint, model, insecure, debounce_ms, max_tokens }` via `setup()`. **Ollama does not work**: it has no `/infill`, and the old default `http://localhost:11434` (Ollama's port) never answered. `model` is sent only when set (a llama.cpp router selects by it); it was shown in the "ON" message and never sent. Set `insecure = true` for an HTTPS endpoint with a self-signed/local-CA cert. **The request stops at `"\n"`, not `"\n\n"`**: `safe_completion` rejects any newline, and with `"\n\n"` the model wrote past the line end on nearly every request, so nothing ever showed (2026-12-12, llama.cpp `/infill`, qwen4-35b-a3b; also 0.25 s against 5 s per request).
+`lua/al/ghost.lua` — inline ghost text (`<leader>aI` toggle, `<M-l>` accept). The ghost clears when the cmp menu opens (`cmp.event:on("menu_opened")`, hooked on toggle); it only checked `cmp.visible()` when a suggestion arrived, so a menu opened later showed both. The prefix is at most `M.PREFIX_LINES` (150) lines ending at the cursor; the suffix is the rest of the line plus 5 lines.
+
+**Backends** (`ghost.backend`, 2026-12-12) — `build_request(c, prefix, suffix)` → `{ url, body, headers }` and `parse_response(backend, resp)` → `text, truncated`, both pure:
+
+| backend | default path | sends | reads | truncated when |
+|---|---|---|---|---|
+| `llamacpp` (default) | `/infill` | `input_prefix/input_suffix`, `model` only when set | `content` | `stop_type == "limit"` |
+| `ollama` | `/api/generate` | `prompt` + `suffix` (FIM model needed) | `response` | `done_reason == "length"` |
+| `fim` | `/v1/fim/completions` (Mistral Codestral; DeepSeek: `path = "/beta/completions"`) | `prompt` + `suffix` | `choices[1].message.content` or `.text` | `finish_reason == "length"` |
+| `chat` | `/v1/chat/completions` (any OpenAI-compatible API) | system prompt + file with `<CURSOR>` | `choices[1].message.content` | `finish_reason == "length"` |
+| `anthropic` | `/v1/messages` | same prompt, `anthropic-version: 2023-06-01` | `content[1].text` | `stop_reason == "max_tokens"` |
+
+Defaults: `endpoint = "http://localhost:8080"` (llama-server's port), no `model`. **Ollama's `/infill` does not exist**: the old default `http://localhost:11434` never answered. `api_key_env` names the environment variable with the key; headers go to curl on **stdin** (`-H @-`, `chansend` + `chanclose`), never argv, which every user sees in `ps`. `extra` is deep-merged into the body — a llama.cpp reasoning model on `chat` needs `extra = { chat_template_kwargs = { enable_thinking = false } }`, else it spends `max_tokens` thinking and `content` is empty (seen with qwen4-35b-a3b). `timeout_s` (8) is curl `--max-time`. Toggling ON with a non-local endpoint warns that the buffer is sent there (`remote_host`). Chat answers lose a whole-answer Markdown fence or inline code span (AL has no backticks). Live-checked 2026-12-12: `llamacpp` and `chat` against llama-server; `ollama`, `fim`, `anthropic` only against fixtures.
+
+**Filter (`safe_completion(content, max_lines, before, truncated)`).** Keeps at most `max_lines` (default 1) lines — a kept line is complete because a newline followed it; it used to reject any answer with a newline. A truncated answer of several lines loses its last line. Refuses `procedure`/`trigger` and any begin/case/end the completion does not open and close itself (`blocks_balanced`; quoted names, strings and `//` comments masked, so `"Begin Date"` passes). First-line indent: dropped after blank or whitespace-ended `before`; after other text one space is kept (`X :=` + ` 5;`) and a longer run dropped — llama.cpp answers `Customer.` with a full line indent. **FIM stop strings: `"\n"` for one line, `"\n\n"` for more.** With `"\n\n"` for one line the model wrote past the line end on nearly every request and nothing showed (2026-12-12; also 0.25 s against 5 s per request).
