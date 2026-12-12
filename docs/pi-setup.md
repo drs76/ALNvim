@@ -80,7 +80,7 @@ require("al").setup({
     -- pi_cmd   = { "pi", ... },                    -- full override
     -- pi_env   = { NODE_OPTIONS = "--use-system-ca" },
   },
-  -- ghost = { endpoint = "<host>:11434", model = "qwen2.5-coder", insecure = false },
+  -- ghost = { endpoint = "http://<host>:8080", insecure = false },  -- llama.cpp llama-server, not Ollama
 })
 ```
 

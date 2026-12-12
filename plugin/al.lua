@@ -1211,7 +1211,7 @@ end, { desc = "AL: Toggle LSP inlay hints for this buffer" })
 vim.api.nvim_create_user_command("ALGhostToggle", function()
   require("al.ghost").toggle()
 end, {
-  desc = "AL: Toggle inline AI ghost completions (Ollama FIM)",
+  desc = "AL: Toggle inline AI ghost completions (llama.cpp FIM)",
 })
 
 vim.api.nvim_create_user_command("ALActions", function()
