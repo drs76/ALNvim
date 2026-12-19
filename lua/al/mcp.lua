@@ -327,6 +327,8 @@ function M.status(root)
   return project, collect(GLOBAL_SETTINGS)
 end
 
+M.server_args = build_args -- shared AL MCP launch arguments for project clients
+
 M._test = { build_args = build_args, proxy_args = proxy_args, proxy_env = proxy_env,
             proxy_entries = proxy_entries, all_keys = all_keys,
             extra_servers = extra_servers }

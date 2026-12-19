@@ -40,6 +40,7 @@ commands is [cheatsheet.md](cheatsheet.md). Agent-facing rules live in
 | Completion: `al_ids` cmp source, cmp sources set once, capabilities, ghost/cmp | 🟢 live | `tests/completion_spec.lua` against a fake cmp. With the real config (2026-11-22) the AL sources of Catnip win, so `al_ids` is not used there yet |
 | Ghost backends and suggestions of more than one line | 🟢 live | llama.cpp `/infill` and OpenAI-compatible chat checked live on 2026-12-12 against llama-server. Ollama, OpenAI-style FIM and Anthropic have tests with sample answers only |
 | AI assist: `:ALExplain`, `:ALWriteProcedure` | 🟢 live | `tests/assist_spec.lua`. Checked live on 2026-12-12 against llama-server through the chat API, native host: the explain view, and one procedure inserted and compiled. No live check under Catnip or with Anthropic |
+| OpenCode MCP config from `:ALMcpSetup`, root file for several apps | 🟢 live | `tests/opencode_root_spec.lua`. On 2026-12-19, with opencode 2.4.5: the generated root file is equal to the file made by hand for bc-dashboard. Rule `al-*_al_compile` allows `al-core_al_compile`, and the model gets only the allowed tools. The servers did not connect in the last check, because the machine was at the inotify limit |
 | Pickers: `picker` option, `actions.list()` | 🟢 live | `tests/pickers_spec.lua`, 2026-11-22. Explorer, grep and diff stay on Telescope |
 | Windows | 🟡 best effort | All OS calls go through `platform.lua`. No CI on Windows |
 | GitHub wiki | ⚪ retired 2026-11-15 | Home page points at this handbook |
@@ -336,6 +337,17 @@ also writes `al-profiling:<name>` and `al-snapshot:<name>`, both on the API port
 through `al.json.write`, which indents. `vim.deep_equal` skips an unchanged write because
 `LspAttach` calls it on every attach. Tool 30.0.42 exposes 13 MCP tools.
 
+## MCP for OpenCode (`opencode_mcp.lua`)
+
+`:ALMcpSetup` also writes `opencode.json`. OpenCode reads that file upward only: from the opened folder to the file system root, never in subfolders. Thus a file in each app folder is not found when OpenCode starts at the repository root.
+
+- **One app** (the app is the git root, or it is alone in the repository): `<app>/opencode.json` with server `al`, rule `al_*` deny and `al_al_<tool>` allow.
+- **Several apps in one git repository** (`workspace(root)`): `<repo>/opencode.json` with one server for each app, named `al-<app folder>` in lower case. A leading `al-` in the folder name is removed, so `tests/al-tests` gives `al-tests`. Two folders with the same name use their path below the repository. The rules are `al-*` deny and `al-*_al_<tool>` allow. OpenCode names an MCP tool `<server>_<tool>`.
+- Each run adds the current app. Apps that are in the file already stay, and ALNvim writes them again in the current form. A server for an app without `app.json` is removed. `:ALMcpSetup!` adds every app.
+- The run removes the old `al` server and its rules from the `opencode.json` of each app that it adds. If only the ALNvim defaults stay, it deletes the file. The root file also applies in each app folder, so with both files an app folder got `al` and all `al-*` servers.
+- The model gets only the allowed tools: seven for each server, not 16.
+- Each changed file gets a backup first. A file that ALNvim cannot read stays as it is. A server that ALNvim did not write stops the run.
+
 ## Wizard and file organiser (`wizard.lua`)
 
 Eighteen object types. `build_path` and `organise_file` derive the CRS path independently and
@@ -417,6 +429,7 @@ Each entry: what happened, why, how to avoid it, which test guards it.
 38. **A new file did not format.** The tool's server reads the list of project files once, at start. A file created later gets a null answer to a format request, also after a save. conform.nvim shows "No result returned from LSP formatter". A watched-files message does not help. The first save of a new file now restarts the server, and a null answer gives a clear message. Guard: `tests/newfile_spec.lua`.
 39. **Ghost text did not show.** The request told the model server to stop at `"\n\n"`. The model wrote past the end of the line on almost every request. The filter `safe_completion` rejects a completion that contains a newline, so no suggestion showed. The request now stops at `"\n"`, and a request takes 0.25 s, not 5 s (llama.cpp, 24 tokens). Guard: `tests/completion_spec.lua` "shows a suggestion when the model writes past the line end".
 40. **The default Ghost server never answered.** The default endpoint was Ollama on port 11434. Ghost sends `/infill`, and only llama.cpp has it. The default is now `http://localhost:8080`, the llama-server port. Ghost showed the `model` setting but did not send it. Now the request contains it when you set it. Guard: `tests/completion_spec.lua` "defaults to a llama.cpp server, which has /infill" and "sends the configured model".
+41. **OpenCode at the repository root had no AL tools.** `:ALMcpSetup` wrote `opencode.json` in each app folder only. OpenCode looks for that file in the opened folder and the folders above it, never below. All per-app servers had the name `al`, and servers with the same name replace each other. With several apps in one repository, `:ALMcpSetup` now writes one root file with a server `al-<app>` for each app. Two more limits: OpenCode starts each local server once for each opened folder (three folders gave 17 `al launchmcpserver` processes), and `pool = true` has no effect while the AL server speaks MCP 2025-11-25 at most. Each AL server holds two inotify instances. At the limit (128 here) the server stops with "The configured user limit (128) on the number of inotify instances has been reached". `:ALMcpSetup` warns when too few instances are free. Guard: `tests/opencode_root_spec.lua`.
 
 ## Worked example — a typical day on an on-prem project
 
