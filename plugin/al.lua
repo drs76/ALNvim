@@ -876,8 +876,10 @@ vim.api.nvim_create_user_command("ALMcpSetup", function(opts)
   local mcp = require("al.mcp")
   if not mcp.configure(root, { extras = true }) then return end
   local binary = require("al.altool").binary()
-  require("al.opencode_mcp").configure(root, binary, mcp.server_args(root))
-end, { nargs = "?", complete = "dir", desc = "Configure AL MCP for Claude Code and OpenCode" })
+  -- Several apps in one repository: one root opencode.json; ! adds every app.
+  require("al.opencode_mcp").configure(root, binary, mcp.server_args, { all = opts.bang })
+end, { nargs = "?", bang = true, complete = "dir",
+       desc = "Configure AL MCP for Claude Code and OpenCode (! = every app of the repository)" })
 
 vim.api.nvim_create_user_command("ALMcpRemove", function(opts)
   local root = (opts.args ~= "" and opts.args) or require("al.lsp").get_root()

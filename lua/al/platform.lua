@@ -170,6 +170,42 @@ function M.glob_al_files(root)
   end, files)
 end
 
+-- inotify instances for the current user: `{ max = n, used = n }`, or nil when
+-- the platform has no inotify (Windows, macOS) or /proc cannot be read.
+-- `used` counts the inotify descriptors of this user's processes, at most
+-- `max`; a descriptor inherited by a child counts twice, so it is an upper
+-- bound (the kernel's own per-user count is not in /proc). Every AL language
+-- or MCP server holds two instances; at the limit a server fails with "The
+-- configured user limit (128) on the number of inotify instances has been
+-- reached". opts.proc / opts.uid are for tests.
+function M.inotify(opts)
+  opts = opts or {}
+  if not opts.proc and (M.is_windows or M.is_mac) then return nil end
+  local proc = opts.proc or "/proc"
+  local f = io.open(proc .. "/sys/fs/inotify/max_user_instances", "r")
+  if not f then return nil end
+  local max = tonumber(f:read("*l") or "")
+  f:close()
+  if not max then return nil end
+  local uid = opts.uid or vim.uv.getuid()
+  local used = 0
+  local dir = vim.uv.fs_scandir(proc)
+  while dir do
+    local pid = vim.uv.fs_scandir_next(dir)
+    if not pid then break end
+    local st = pid:match("^%d+$") and vim.uv.fs_stat(proc .. "/" .. pid)
+    local fds = st and st.uid == uid and vim.uv.fs_scandir(proc .. "/" .. pid .. "/fd")
+    while fds do
+      local fd = vim.uv.fs_scandir_next(fds)
+      if not fd then break end
+      if vim.uv.fs_readlink(proc .. "/" .. pid .. "/fd/" .. fd) == "anon_inode:inotify" then
+        used = used + 1
+      end
+    end
+  end
+  return { max = max, used = math.min(used, max) }
+end
+
 -- VS Code's user settings files, stable before Insiders.
 function M.vscode_user_settings()
   local base

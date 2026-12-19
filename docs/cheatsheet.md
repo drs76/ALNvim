@@ -352,6 +352,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALOpenAppJson` / `:ALOpenLaunchJson` | Edit `app.json` / `.vscode/launch.json` |
 | `:ALSelectCops` / `:ALSelectBrowser` | Code cop picker / browser picker (`.vscode/alnvim.json`) |
 | `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json`; `:ALMcpSetup` also writes `setup({ mcp = { servers } })` (e.g. fff) |
+| `:ALMcpSetup[!] [dir]` (OpenCode) | Also writes `opencode.json`. One app: `<app>/opencode.json`, server `al`. Several apps in one git repository: `<repo>/opencode.json`, one server `al-<app folder>` for each app, and the old per-app entries go (backup kept). Each run adds the current app; `!` adds every app. Warns when inotify instances are low (Linux) |
 | `:ALClaude` / `:ALPi` | AI agent in a terminal split at the project root (`:ALOllamaChat` = alias of `:ALClaude`) |
 | `:ALGhostToggle` | Toggle ghost completions (llama.cpp `/infill`) |
 | `:ALExplain` | Explain the procedure under the cursor, or the lines of a range (AI). The buffer does not change |
