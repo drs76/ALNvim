@@ -77,9 +77,23 @@ function M.has(subcommand)
   return _help.text:find(subcommand, 1, true) ~= nil
 end
 
+-- Whether `al <subcommand> --help` lists `option`: true / false, or nil when
+-- the tool cannot be run. Cached per binary and subcommand.
+local _sub_help = {}
+function M.has_option(subcommand, option)
+  local bin = M.binary()
+  if vim.fn.executable(bin) == 0 then return nil end
+  local key = bin .. "\0" .. subcommand
+  if not _sub_help[key] then
+    _sub_help[key] = vim.fn.system({ bin, subcommand, "--help" })
+  end
+  return _sub_help[key]:find(option, 1, true) ~= nil
+end
+
 -- Drop cached probes — call after installing or updating the tool.
 function M.reset()
   _help.bin, _help.text = nil, nil
+  _sub_help = {}
 end
 
 -- ── Connection settings from a launch.json configuration ────────────────────
@@ -412,8 +426,10 @@ local function mcp_request(server_args, request, cb, opts)
 end
 
 -- Server argument vector for the project MCP server (`al launchmcpserver`).
+-- No --disableTelemetry: tool 30.0.42 never recognises it (see mcp.lua
+-- build_args) and loaded it as a second project.
 function M.mcp_server_args(root)
-  return { "launchmcpserver", "--transport", "stdio", "--disableTelemetry", root }
+  return { "launchmcpserver", "--transport", "stdio", "--", root }
 end
 
 -- Call `tool` on the stdio MCP server started by `al <server_args>`.

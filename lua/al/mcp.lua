@@ -178,22 +178,43 @@ local function proxy_entries(root)
 end
 
 -- Build the args array for the MCP server process.
+-- Arguments for `al launchmcpserver` (tool 30.0.42, checked 2026-12-19):
+-- * No --disableTelemetry. The tool lowercases every option token before it
+--   parses, but registers --disableTelemetry and --telemetryLevel in camel
+--   case, so neither spelling is ever recognised: the token became a second
+--   project named "--disabletelemetry".
+-- * --codeanalyzers from the project's cops (cops.get_active, the set compile
+--   uses). Without it the server runs no analyzer: al_compile returned no
+--   AA/PTE diagnostics at all, and a --ruleset alone only prints a warning.
+--   --ruleset goes in only with at least one analyzer. A tool whose help does
+--   not list --codeanalyzers gets neither.
+-- * "--" before the project. --packagecachepath, --assemblyprobingpath and
+--   --codeanalyzers take several values and swallowed a project path that
+--   followed them ("No projects specified at startup"). The project stays the
+--   last argument, which mcp.lua and opencode_mcp.lua read back.
 local function build_args(root)
   local cfg   = require("al").config
   local args  = {
     "launchmcpserver",
     "--transport", "stdio",
-    "--disableTelemetry",
     "--packagecachepath", root .. "/" .. (cfg.packagecachepath or ".alpackages"),
   }
   for _, dir in ipairs(require("al.lsp").assembly_probing_paths(root)) do
     vim.list_extend(args, { "--assemblyprobingpath", dir })
   end
-  if cfg.ruleset_path and cfg.ruleset_path ~= "" then
-    vim.list_extend(args, { "--ruleset", cfg.ruleset_path })
+  local cops = require("al.cops").get_active(root)
+  -- An older tool without --codeanalyzers would reject the option; nil
+  -- (tool not runnable) keeps it, as configure() then fails anyway.
+  if type(cops) == "table" and #cops > 0
+      and require("al.altool").has_option("launchmcpserver", "--codeanalyzers") ~= false then
+    args[#args + 1] = "--codeanalyzers"
+    vim.list_extend(args, cops)
+    if cfg.ruleset_path and cfg.ruleset_path ~= "" then
+      vim.list_extend(args, { "--ruleset", vim.fn.expand(cfg.ruleset_path) })
+    end
   end
-  -- Project root is the final positional argument.
-  args[#args + 1] = root
+  -- Project root is the final positional argument, after "--".
+  vim.list_extend(args, { "--", root })
   return args
 end
 

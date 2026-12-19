@@ -8,9 +8,9 @@ local t = oc._test
 local BIN = "/home/u/.dotnet/tools/al"
 
 local function args(app)
-  return { "launchmcpserver", "--transport", "stdio", "--disableTelemetry",
+  return { "launchmcpserver", "--transport", "stdio",
     "--packagecachepath", app .. "/.alpackages",
-    "--ruleset", "/home/u/AL/codeanalyzer.json", app }
+    "--codeanalyzers", "${CodeCop}", "--ruleset", "/home/u/AL/codeanalyzer.json", "--", app }
 end
 
 local function write_json(path, data)

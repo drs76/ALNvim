@@ -350,7 +350,8 @@ function M.start(bufnr, root)
   local cmd = {
     bin, "launchlspserver", root,
     "--packagecachepath", cache,
-    "--disableTelemetry",
+    -- No --disableTelemetry: tool 30.0.42 lowercases option tokens and then
+    -- never matches the camel-case option, so it was a second project.
   }
   for _, dir in ipairs(require("al.lsp").assembly_probing_paths(root)) do
     vim.list_extend(cmd, { "--assemblyprobingpath", dir })
