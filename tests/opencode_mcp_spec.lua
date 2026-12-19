@@ -6,7 +6,7 @@ local merge = module._test.merge
 
 local function args(root)
   return { "launchmcpserver", "--transport", "stdio", "--packagecachepath",
-    root .. "/.alpackages", "--disableTelemetry", root }
+    root .. "/.alpackages", "--", root }
 end
 
 local function changed(root, cfg)
