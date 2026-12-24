@@ -345,6 +345,7 @@ through `al.json.write`, which indents. `vim.deep_equal` skips an unchanged writ
 - **Several apps in one git repository** (`workspace(root)`): `<repo>/opencode.json` with one server for each app, named `al-<app folder>` in lower case. A leading `al-` in the folder name is removed, so `tests/al-tests` gives `al-tests`. Two folders with the same name use their path below the repository. The rules are `al-*` deny and `al-*_al_<tool>` allow. OpenCode names an MCP tool `<server>_<tool>`.
 - Each run adds the current app. Apps that are in the file already stay, and ALNvim writes them again in the current form. A server for an app without `app.json` is removed. `:ALMcpSetup!` adds every app.
 - The run removes the old `al` server and its rules from the `opencode.json` of each app that it adds. If only the ALNvim defaults stay, it deletes the file. The root file also applies in each app folder, so with both files an app folder got `al` and all `al-*` servers.
+- If the file has no `default_agent`, ALNvim writes `larry`, or `work-al` on Windows. An agent that is in the file already stays.
 - The model gets only the allowed tools: seven for each server, not 16.
 - Each changed file gets a backup first. A file that ALNvim cannot read stays as it is. A server that ALNvim did not write stops the run.
 

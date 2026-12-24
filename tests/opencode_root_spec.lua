@@ -68,7 +68,7 @@ local function handmade(ws)
   end
   return {
     ["$schema"] = "https://opencode.ai/config.json",
-    default_agent = "larry",
+    default_agent = t.default_agent(),
     mcp = { servers = servers },
     permissions = permissions,
   }
@@ -170,6 +170,11 @@ describe("OpenCode root file: per-app entries", function()
     eq(true, empty)
     eq(nil, result.mcp)
     eq(nil, result.permissions)
+    cfg.default_agent = "work-al"
+    eq(true, select(2, t.strip_app(app, cfg)))
+    cfg.default_agent = "mine"
+    eq(false, select(2, t.strip_app(app, cfg)))
+    cfg.default_agent = "larry"
     cfg.provider = { x = {} }
     local kept, empty2 = t.strip_app(app, cfg)
     eq(false, empty2)
