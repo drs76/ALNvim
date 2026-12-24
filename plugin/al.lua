@@ -118,7 +118,7 @@ vim.api.nvim_create_autocmd("FileType", {
     -- assemblyProbingPaths must be a non-null array; omitting it crashes the server.
     -- See lsp.assembly_probing_paths for where the paths come from.
     local res_cfg = {
-      packageCachePaths      = { root .. "/.alpackages" },
+      packageCachePaths      = { require("al.lsp").package_cache(root) },
       assemblyProbingPaths   = require("al.lsp").assembly_probing_paths(root),
       codeAnalyzers          = require("al.cops").get_active(root),
       enableCodeAnalysis     = true,
@@ -383,7 +383,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
     -- assemblyProbingPaths must be a non-null JSON array (omitting it crashes the server).
     local al_cfg = require("al").config
     local ws_cfg = {
-      packageCachePaths      = { root .. "/.alpackages" },
+      packageCachePaths      = { require("al.lsp").package_cache(root) },
       assemblyProbingPaths   = require("al.lsp").assembly_probing_paths(root),
       codeAnalyzers          = require("al.cops").get_active(root),
       enableCodeAnalysis     = true,
@@ -639,6 +639,14 @@ end, { nargs = "?", complete = "dir",
 vim.api.nvim_create_user_command("ALDebugSetup", function()
   require("al.debug").setup_dap()
 end, { desc = "Configure nvim-dap for AL live attach debugging" })
+
+vim.api.nvim_create_user_command("ALDebug", function()
+  require("al.debug").menu()
+end, { desc = "Debugger menu: what applies now (start, stopped or running)" })
+
+vim.api.nvim_create_user_command("ALAttach", function()
+  require("al.debug").attach()
+end, { desc = "Attach the debugger to a running server" })
 
 vim.api.nvim_create_user_command("ALLaunch", function(opts)
   require("al.debug").launch(opts.args ~= "" and opts.args or nil)
@@ -1063,7 +1071,7 @@ vim.api.nvim_create_user_command("ALDiff", function(opts)
 end, {
   nargs    = "?",
   complete = "dir",
-  desc     = "AL: Git diff explorer — list changed files with vifdiff",
+  desc     = "AL: Git diff explorer — list changed files with vimdiff",
 })
 
 vim.api.nvim_create_user_command("ALAddNamespace", function(opts)

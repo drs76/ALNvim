@@ -10,7 +10,9 @@
 --   2. Live attach (requires nvim-dap)
 --      Attaches the AL debug adapter to a running BC session.
 --      The adapter is the same EditorServices.Host binary used for LSP.
---      Command: :ALDebugSetup  then  :DapContinue
+--      Command: :ALAttach  (:ALDebugSetup only configures nvim-dap)
+--
+-- :ALDebug opens a menu with what applies now: start, stopped or running.
 
 local M    = {}
 
@@ -293,7 +295,25 @@ local _out_buf     = nil   -- persists for the lifetime of the Neovim session
 local _out_win     = nil   -- nil when closed; recreated by ensure_output_win()
 local _out_win_auid = nil  -- autocmd id watching for WinClosed
 
+-- Under Catnip the output is a host view, not the corner float: opened without
+-- focus while the adapter publishes, closed when the session is up (it would
+-- cover the code), left open when the launch fails. :ALDapOutput reopens it.
+local _sink, _sink_used = nil, false -- the view host.output returned last
+local function host_sink()
+  local host = require("al.host")
+  if host.name() ~= "catnip" then return nil end
+  -- host.output keeps one sink per id, so asking again is cheap.
+  _sink = host.output({ id = "alnvim.debug", title = "AL Debugger output" })
+  return _sink
+end
+
+local function hide_sink()
+  if _sink and _sink:is_open() then _sink:close() end
+end
+
 local function reset_output_win()
+  local sink = host_sink()
+  if sink then sink:clear(); _sink_used = false; return end
   -- Clear content for the new launch; keep the buffer alive for reuse.
   if _out_buf and vim.api.nvim_buf_is_valid(_out_buf) then
     vim.api.nvim_buf_set_lines(_out_buf, 0, -1, false, {})
@@ -359,6 +379,15 @@ end
 
 -- Show (or reopen) the adapter output window. Exported as M.show_output().
 local function show_output_win()
+  local sink = host_sink()
+  if sink then
+    if not _sink_used then
+      vim.notify("AL: No adapter output yet (run :ALLaunch first)", vim.log.levels.WARN)
+      return
+    end
+    sink:open()
+    return
+  end
   if not (_out_buf and vim.api.nvim_buf_is_valid(_out_buf))
      or vim.api.nvim_buf_line_count(_out_buf) == 0 then
     vim.notify("AL: No adapter output yet (run :ALLaunch first)", vim.log.levels.WARN)
@@ -371,6 +400,13 @@ local function show_output_win()
   open_output_win(_out_buf)
   pcall(vim.api.nvim_win_set_cursor, _out_win,
     { vim.api.nvim_buf_line_count(_out_buf), 0 })
+end
+
+-- Show the adapter's output while it publishes (Catnip; the native float opens
+-- by itself on the first line).
+local function show_progress()
+  local sink = host_sink()
+  if sink then sink:open({ focus = false }) end
 end
 
 -- Register listeners for custom AL DAP events the adapter fires.
@@ -390,11 +426,20 @@ local function register_al_dap_events(dap)
     local text = (body.output:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\n$", ""))
     if text == "" then return end
     vim.schedule(function()
+      local sink = host_sink()
+      if sink then
+        _sink_used = true
+        sink:append(vim.split(text, "\n", { plain = true }))
+        return
+      end
       local buf, win = ensure_output_win()
       vim.api.nvim_buf_set_lines(buf, -1, -1, false, vim.split(text, "\n", { plain = true }))
       pcall(vim.api.nvim_win_set_cursor, win, { vim.api.nvim_buf_line_count(buf), 0 })
     end)
   end
+
+  -- Published, or stopped at a breakpoint: the output view has done its job.
+  dap.listeners.before["event_stopped"]["alnvim_output"] = vim.schedule_wrap(hide_sink)
 
   -- The AL adapter's setBreakpoints handler does an indexed lookup of the source
   -- file in the project. It can throw ArgumentOutOfRangeException when:
@@ -430,6 +475,7 @@ local function register_al_dap_events(dap)
   -- (the publish step of :ALLaunch); here we just update the status.
   dap.listeners.before["event_al/refreshExplorerObjects"]["alnvim"] = function()
     require("al.status").set_publish_result(true, _current_root)
+    vim.schedule(hide_sink)
   end
 
   dap.listeners.before["event_al/deviceLogin"]["alnvim"] = function(_, body)
@@ -519,7 +565,9 @@ end
 -- documented by Microsoft. This configuration may need adjustment – start with
 -- :ALDebugSetup, then :DapContinue, and inspect :DapLog if it does not connect.
 
-function M.setup_dap(root)
+-- on_ready(configs) runs once nvim-dap is configured; without it the user is
+-- told how to go on.
+function M.setup_dap(root, on_ready)
   _current_root = root or require("al.lsp").get_root() or _current_root
   local ok, dap = pcall(require, "dap")
   if not ok then
@@ -531,6 +579,10 @@ function M.setup_dap(root)
   end
 
   root = root or lsp.get_root()
+  if not root then
+    vim.notify("AL: No project root found (missing app.json)", vim.log.levels.ERROR)
+    return
+  end
   conn.pick_launch(root, function(cfg)
     patch_dap_nil_command(dap)
     register_al_dap_events(dap)
@@ -592,8 +644,9 @@ function M.setup_dap(root)
       },
     }
 
+    if on_ready then return on_ready(dap.configurations.al) end
     vim.notify(
-      "AL: nvim-dap configured for " .. base .. "\nRun :DapContinue to attach.",
+      "AL: nvim-dap configured for " .. base .. "\nRun :ALAttach to attach.",
       vim.log.levels.INFO)
   end)
 end
@@ -786,6 +839,7 @@ function M.launch(root)
         -- the adapter will look up (environmentType=OnPrem instead of Sandbox, etc.).
         save_creds_to_lsp(launch_cfg, user, pass, function()
           register_adapter()
+          show_progress()
           dap.run(launch_cfg)
         end)
       end)
@@ -807,16 +861,111 @@ function M.launch(root)
     require("al.compile").compile(root, nil, function()
       vim.notify("AL: Compile succeeded — adapter is publishing and attaching…", vim.log.levels.INFO)
       register_adapter()
+      show_progress()
       dap.run(launch_cfg)
       -- Browser opened by al/openUri event (includes the debug-context URL).
     end)
   end)
 end
 
+-- Attach to a running server in one step: configure, pick what to attach to, run.
+function M.attach(root)
+  if not pcall(require, "dap") then return M.setup_dap(root) end -- says what is missing
+  _pre_debug_buf = vim.api.nvim_get_current_buf()
+  reset_output_win()
+  M.setup_dap(root, function(configs)
+    vim.ui.select(configs, {
+      prompt = "AL: Attach to",
+      format_item = function(c) return (c.name:gsub("^AL: Attach to ", "")) end,
+    }, function(c)
+      if c then require("dap").run(c) end
+    end)
+  end)
+end
+
+-- Conditional breakpoint on the cursor line. An empty or cancelled prompt sets
+-- nothing (it used to set a breakpoint with an empty condition).
+function M.conditional_breakpoint()
+  local win = vim.api.nvim_get_current_win()
+  vim.ui.input({ prompt = "Break when: " }, function(cond)
+    if not cond or vim.trim(cond) == "" or not vim.api.nvim_win_is_valid(win) then return end
+    vim.api.nvim_win_call(win, function() require("dap").set_breakpoint(vim.trim(cond)) end)
+  end)
+end
+
+-- Every breakpoint, in the host's location view.
+function M.list_breakpoints()
+  -- Asked first: list_breakpoints would leave an empty quickfix list behind.
+  if not next(require("dap.breakpoints").get()) then
+    vim.notify("AL: No breakpoints set", vim.log.levels.INFO)
+    return
+  end
+  require("dap").list_breakpoints(false)
+  require("al.host").show_quickfix()
+end
+
+-- The value under the cursor: nvim-dap-ui's float when it is there.
+function M.inspect()
+  local ok, dapui = pcall(require, "dapui")
+  if ok then dapui.eval() else require("dap.ui.widgets").hover() end
+end
+
+-- What :ALDebug offers, by state: "idle" (no session), "stopped", "running".
+local function menu_items(state)
+  local function dap(fn) return function() require("dap")[fn]() end end
+  local function ex(cmd) return function() vim.cmd(cmd) end end
+  local stop = { "Stop debugging, close the debug windows", "<leader>adX", M.close_debug }
+  local out  = { "Show the adapter output", ":ALDapOutput", show_output_win }
+  local bps  = {
+    { "Toggle breakpoint on this line", "F9", dap("toggle_breakpoint") },
+    { "Conditional breakpoint…", "<leader>adB", M.conditional_breakpoint },
+    { "List breakpoints", "<leader>adL", M.list_breakpoints },
+    { "Clear all breakpoints", "<leader>adC", dap("clear_breakpoints") },
+  }
+  if state == "stopped" then
+    return vim.list_extend({
+      { "Continue", "F5", dap("continue") },
+      { "Step over", "F10", dap("step_over") },
+      { "Step into", "F11", dap("step_into") },
+      { "Step out", "Shift-F11", dap("step_out") },
+      { "Run to the cursor", "<leader>adr", dap("run_to_cursor") },
+      { "Inspect the value under the cursor", "<leader>adi", M.inspect },
+      stop, out,
+    }, bps)
+  elseif state == "running" then
+    return vim.list_extend({ stop, out }, bps)
+  end
+  return vim.list_extend({
+    { "Launch: compile, publish, debug", "F5", ex("ALLaunch") },
+    { "Attach to a running server", "<leader>ada", M.attach },
+  }, vim.list_extend(bps, {
+    { "Snapshot: start", "<leader>ads", ex("ALSnapshotStart") },
+    { "Snapshot: finish and download", "<leader>adf", ex("ALSnapshotFinish") },
+    { "Profile: arm on a session", "<leader>adp", ex("ALProfileCapture") },
+    { "Profile: collect and open", "<leader>adP", ex("ALProfileCollect") },
+    out,
+  }))
+end
+
+-- One menu for the whole debugger.
+function M.menu()
+  local ok, dap = pcall(require, "dap")
+  if not ok then return M.setup_dap() end -- says what is missing
+  local s = dap.session()
+  local state = not s and "idle" or s.stopped_thread_id and "stopped" or "running"
+  vim.ui.select(menu_items(state), {
+    prompt = "AL Debugger (" .. (state == "idle" and "not running" or state) .. ")",
+    format_item = function(it) return string.format("%-42s %s", it[1], it[2]) end,
+  }, function(it)
+    if it then it[3]() end
+  end)
+end
+
 M.show_output = show_output_win
 
 -- Internals reached by tests only — never call from plugin code.
-M._test = { adapter_creds = adapter_creds, make_adapter_env = make_adapter_env }
+M._test = { adapter_creds = adapter_creds, make_adapter_env = make_adapter_env,
+            menu_items = menu_items }
 
 function M.close_debug()
   local ok, dap = pcall(require, "dap")
@@ -827,6 +976,7 @@ function M.close_debug()
     pcall(vim.api.nvim_win_close, _out_win, true)
     _out_win = nil
   end
+  hide_sink()
   pcall(function() require("dapui").close() end)
   vim.schedule(function()
     if _pre_debug_buf and vim.api.nvim_buf_is_valid(_pre_debug_buf) then

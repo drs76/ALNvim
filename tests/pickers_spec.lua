@@ -128,3 +128,94 @@ describe("actions.list (W6)", function()
     ok(actions.list()[1].name ~= "changed", "list() hands out the internal table")
   end)
 end)
+
+-- The explorer, procedures, search and diff pickers under Catnip.
+local function with_snacks(catnip, mode, fn)
+  local saved, mode0, name0 = rawget(_G, "Snacks"), al.config.picker, host.name
+  local picks, greps = {}, {}
+  rawset(_G, "Snacks", { picker = {
+    pick = function(o) picks[#picks + 1] = o end,
+    grep = function(o) greps[#greps + 1] = o end,
+  } })
+  host.name = function() return catnip and "catnip" or "native" end
+  al.config.picker = mode
+  local okc, err = xpcall(function() fn(picks, greps) end, debug.traceback)
+  rawset(_G, "Snacks", saved)
+  host.name, al.config.picker = name0, mode0
+  if not okc then error(err, 0) end
+end
+
+local function git_repo()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/src/new", "p")
+  vim.fn.system({ "git", "init", "-q", dir })
+  vim.fn.writefile({ "codeunit 50100 A { }" }, dir .. "/src/new/A.al")
+  return dir
+end
+
+describe("Snacks backend for the preview pickers", function()
+  it("is used under Catnip only, and not with picker = telescope", function()
+    with_snacks(true, "select", function() ok(host.snacks(), "expected Snacks under Catnip") end)
+    with_snacks(true, "auto", function() ok(host.snacks(), "expected Snacks under Catnip") end)
+    with_snacks(true, "telescope", function() eq(nil, host.snacks()) end)
+    with_snacks(false, "select", function() eq(nil, host.snacks(), "native users keep Telescope") end)
+  end)
+
+  it("a custom key re-sorts the list and refreshes the title", function()
+    with_snacks(true, "select", function(picks)
+      local list = { { display = "b", filename = "/b" }, { display = "a", filename = "/a" } }
+      require("al.snacks_picker").pick({
+        title = function() return "first " .. list[1].display end,
+        entries = list,
+        keys = { ["<C-s>"] = { "sort", function(_, ctl)
+          table.sort(list, function(x, y) return x.display < y.display end)
+          ctl.refresh()
+        end } },
+      })
+      local o = picks[1]
+      eq("first b", o.title)
+      eq({ "b", "a" }, vim.tbl_map(function(i) return i.text end, o.finder()))
+      local fake = { find = function(self) self.found = true end }
+      o.actions[o.win.input.keys["<C-s>"][1]].action(fake, nil)
+      ok(fake.found, "the picker was not refreshed")
+      eq("first a", fake.title)
+      eq({ "a", "b" }, vim.tbl_map(function(i) return i.text end, o.finder()))
+    end)
+  end)
+end)
+
+describe(":ALDiff with untracked files", function()
+  local D = require("al.diff")._test
+
+  it("lists the files of a new folder, not the folder", function()
+    -- git status names a wholly untracked folder "src/"; opening it failed.
+    local files = vim.tbl_map(function(e) return e.file end, D.get_changed_files(git_repo()))
+    eq({ "src/new/A.al" }, files)
+  end)
+
+  it("previews a directory entry without an error", function()
+    -- A nested git repository is still listed as a folder.
+    local dir = git_repo()
+    local lines = D.preview_of(dir, { status = "?", file = "src/", abs = dir .. "/src/" })
+    eq("table", type(lines))
+  end)
+end)
+
+describe("opening a URL on Windows", function()
+  it("quotes the target, so cmd does not cut it at & or a space", function()
+    local cmd = require("al.platform").windows_start_cmd
+    eq({ "cmd", "/c", "start", '""', '"http://s/BC/?page=1&tenant=default"' },
+      cmd("http://s/BC/?page=1&tenant=default"))
+    eq({ "cmd", "/c", "start", '""', '"msedge"', '"C:/a b/c.xlsx"' }, cmd("C:/a b/c.xlsx", "msedge"))
+  end)
+end)
+
+describe("package cache folder", function()
+  it("follows packagecachepath", function()
+    local saved = al.config.packagecachepath
+    al.config.packagecachepath = "symbols"
+    local got = require("al.lsp").package_cache("/p")
+    al.config.packagecachepath = saved
+    eq("/p/symbols", got)
+  end)
+end)

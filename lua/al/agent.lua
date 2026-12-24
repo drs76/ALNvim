@@ -1,4 +1,4 @@
--- In-editor AI agents: open Claude Code or Pi in a terminal split at the AL
+-- In-editor AI agents: open Claude Code in a terminal at the AL
 -- project root, so the agent's tools (read/write/edit/bash, al-mcp, AGENTS.md)
 -- operate on the current project. Replaces the old mcphost "Ollama chat" idea.
 

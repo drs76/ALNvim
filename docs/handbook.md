@@ -41,7 +41,8 @@ commands is [cheatsheet.md](cheatsheet.md). Agent-facing rules live in
 | Ghost backends and suggestions of more than one line | 🟢 live | llama.cpp `/infill` and OpenAI-compatible chat checked live on 2026-12-12 against llama-server. Ollama, OpenAI-style FIM and Anthropic have tests with sample answers only |
 | AI assist: `:ALExplain`, `:ALWriteProcedure` | 🟢 live | `tests/assist_spec.lua`. Checked live on 2026-12-12 against llama-server through the chat API, native host: the explain view, and one procedure inserted and compiled. No live check under Catnip or with Anthropic |
 | OpenCode MCP config from `:ALMcpSetup`, root file for several apps | 🟢 live | `tests/opencode_root_spec.lua`. On 2026-12-19, with opencode 2.4.5: the generated root file is equal to the file made by hand for bc-dashboard. Rule `al-*_al_compile` allows `al-core_al_compile`, and the model gets only the allowed tools. The servers did not connect in the last check, because the machine was at the inotify limit |
-| Pickers: `picker` option, `actions.list()` | 🟢 live | `tests/pickers_spec.lua`, 2026-11-22. Explorer, grep and diff stay on Telescope |
+| Pickers: `picker` option, `actions.list()` | 🟢 live | `tests/pickers_spec.lua`, 2026-11-22. Explorer, search and diff use Telescope, and Snacks inside Catnip (checked live 2026-12-24) |
+| Debugger menu, attach, output view (`:ALDebug`) | 🟡 checked with a fake adapter | `tests/debug_spec.lua`. On 2026-12-24 a fake adapter published, stopped and stepped in a live Catnip. Not checked against a BC server |
 | Windows | 🟡 best effort | All OS calls go through `platform.lua`. No CI on Windows |
 | GitHub wiki | ⚪ retired 2026-11-15 | Home page points at this handbook |
 
@@ -327,6 +328,8 @@ On-prem UserPassword debugging works since 2026-10-02 because the adapter's depl
 `BC_SERVER_USERNAME` and `BC_SERVER_PASSWORD` from its environment. On Windows the full
 environment is rebuilt plus those two, because a non-nil env replaces the child's environment.
 Guard: `tests/debug_spec.lua` "on Windows, inherits the full environment plus the credentials".
+
+`:ALDebug` opens one menu for the debugger. The entries follow the session: not running, stopped or running. Inside Catnip the adapter output uses a Catnip view. The view opens when the publish starts and closes when the publish is complete. It stays open when the launch fails. Guard: `tests/debug_spec.lua` "goes to a host view that closes when the program stops".
 
 ## MCP for Claude Code (`mcp.lua`)
 

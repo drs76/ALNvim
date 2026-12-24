@@ -330,6 +330,8 @@ vim.keymap.set("n", "<F5>", function()
   end
 end, vim.tbl_extend("force", opts, { desc = "AL: Continue debug session or launch" }))
 vim.keymap.set("n", "<leader>adl", "<cmd>ALLaunch<CR>",          vim.tbl_extend("force", opts, { desc = "AL: Compile, publish and attach debugger" }))
+vim.keymap.set("n", "<leader>adm", "<cmd>ALDebug<CR>",           vim.tbl_extend("force", opts, { desc = "AL: Debugger menu" }))
+vim.keymap.set("n", "<leader>ada", "<cmd>ALAttach<CR>",          vim.tbl_extend("force", opts, { desc = "AL: Attach debugger to a running server" }))
 vim.keymap.set("n", "<leader>ads", "<cmd>ALSnapshotStart<CR>",   vim.tbl_extend("force", opts, { desc = "AL: Start snapshot debug session" }))
 vim.keymap.set("n", "<leader>adf", "<cmd>ALSnapshotFinish<CR>",  vim.tbl_extend("force", opts, { desc = "AL: Finish snapshot and download" }))
 vim.keymap.set("n", "<leader>add", "<cmd>ALDebugSetup<CR>",      vim.tbl_extend("force", opts, { desc = "AL: Configure nvim-dap for AL" }))
@@ -345,14 +347,21 @@ if pcall(require, "dap") then
   local dap = require("dap")
   vim.keymap.set("n", "<F9>",        dap.toggle_breakpoint,                                           vim.tbl_extend("force", opts, { desc = "DAP: Toggle breakpoint" }))
   vim.keymap.set("n", "<leader>adb", dap.toggle_breakpoint,                                           vim.tbl_extend("force", opts, { desc = "DAP: Toggle breakpoint" }))
-  vim.keymap.set("n", "<leader>adB", function() dap.set_breakpoint(vim.fn.input("Condition: ")) end,  vim.tbl_extend("force", opts, { desc = "DAP: Conditional breakpoint" }))
+  vim.keymap.set("n", "<leader>adB", function() require("al.debug").conditional_breakpoint() end,     vim.tbl_extend("force", opts, { desc = "DAP: Conditional breakpoint" }))
   vim.keymap.set("n", "<F10>",       dap.step_over,                                                   vim.tbl_extend("force", opts, { desc = "DAP: Step over" }))
   vim.keymap.set("n", "<F11>",       dap.step_into,                                                   vim.tbl_extend("force", opts, { desc = "DAP: Step into" }))
   vim.keymap.set("n", "<F12>",       dap.step_over,                                                   vim.tbl_extend("force", opts, { desc = "DAP: Step over" }))
+  -- Terminals report Shift-F11 as <S-F11> or as <F23>.
+  for _, lhs in ipairs({ "<S-F11>", "<F23>" }) do
+    vim.keymap.set("n", lhs, dap.step_out, vim.tbl_extend("force", opts, { desc = "DAP: Step out" }))
+  end
+  vim.keymap.set("n", "<leader>adr", dap.run_to_cursor,                                               vim.tbl_extend("force", opts, { desc = "DAP: Run to cursor" }))
+  vim.keymap.set("n", "<leader>adL", function() require("al.debug").list_breakpoints() end,           vim.tbl_extend("force", opts, { desc = "DAP: List breakpoints" }))
+  vim.keymap.set("n", "<leader>adC", dap.clear_breakpoints,                                           vim.tbl_extend("force", opts, { desc = "DAP: Clear all breakpoints" }))
   vim.keymap.set("n", "<leader>adc", dap.continue,                                                    vim.tbl_extend("force", opts, { desc = "DAP: Continue" }))
   vim.keymap.set("n", "<leader>adq", dap.terminate,                                                   vim.tbl_extend("force", opts, { desc = "DAP: Terminate session" }))
   vim.keymap.set("n", "<leader>adX", "<cmd>ALDapClose<CR>",                                           vim.tbl_extend("force", opts, { desc = "DAP: Close all debug windows and return to editing" }))
-  vim.keymap.set("n", "<leader>adi", function() require("dap.ui.widgets").hover() end,                vim.tbl_extend("force", opts, { desc = "DAP: Inspect variable under cursor" }))
+  vim.keymap.set("n", "<leader>adi", function() require("al.debug").inspect() end,                    vim.tbl_extend("force", opts, { desc = "DAP: Inspect variable under cursor" }))
 end
 -- Text objects
 local _to = require("al.textobj")

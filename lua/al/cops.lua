@@ -102,7 +102,7 @@ function M.apply(root, cops, silent)
     settings = {
       workspacePath = root,
       alResourceConfigurationSettings = {
-        packageCachePaths      = { root .. "/.alpackages" },
+        packageCachePaths      = { require("al.lsp").package_cache(root) },
         assemblyProbingPaths   = require("al.lsp").assembly_probing_paths(root),
         codeAnalyzers          = cops,
         enableCodeAnalysis     = true,

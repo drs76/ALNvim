@@ -30,6 +30,17 @@ function M.ensure_executable(path)
   end
 end
 
+-- argv for `start` on Windows. Neovim passes a cmd.exe argv verbatim, without
+-- quoting: cmd then ended the URL at its first "&" (tenant and debugging
+-- context lost) and a path at its first space. So the quotes go in here.
+function M.windows_start_cmd(target, browser)
+  local function q(s) return '"' .. s:gsub('"', "%%22") .. '"' end
+  local cmd = { "cmd", "/c", "start", '""' }
+  if browser and browser ~= "" then cmd[#cmd + 1] = q(browser) end
+  cmd[#cmd + 1] = q(target)
+  return cmd
+end
+
 -- Open a URL in the browser.
 -- @param url     URL string to open.
 -- @param browser Optional browser override (from alnvim.json "browser" setting).
@@ -50,7 +61,7 @@ function M.open_url(url, browser)
   end
   if browser and browser ~= "" then
     if M.is_windows then
-      vim.fn.jobstart({ "cmd", "/c", "start", "", browser, url }, { detach = true })
+      vim.fn.jobstart(M.windows_start_cmd(url, browser), { detach = true })
     elseif M.is_mac then
       -- App name (no path separator) → open -a; full path → invoke directly.
       if not browser:find("/", 1, true) then
@@ -65,7 +76,7 @@ function M.open_url(url, browser)
   end
   -- System default
   if M.is_windows then
-    vim.fn.jobstart({ "cmd", "/c", "start", "", url }, { detach = true })
+    vim.fn.jobstart(M.windows_start_cmd(url), { detach = true })
   elseif M.is_mac then
     vim.fn.jobstart({ "open", url })
   else

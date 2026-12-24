@@ -15,7 +15,7 @@ ALNvim is a Neovim plugin (Lua) for Business Central AL, loaded via `vim.pack.ad
 | `lua/al/symbols.lua` | Download `.app` symbol packages (server or global) via the AL dotnet tool |
 | `lua/al/publish.lua` | Compile then publish `.app` with `al publishapp` |
 | `lua/al/debug.lua` | Snapshot debugging + nvim-dap adapter config |
-| `lua/al/explorer.lua` | Telescope pickers: objects (`M.objects`), procedures (`M.procedures`), grep (`M.search`) |
+| `lua/al/explorer.lua` | Pickers (Telescope; Snacks under Catnip): objects (`M.objects`), procedures (`M.procedures`), grep (`M.search`) |
 | `lua/al/ids.lua` | Object ID completion from `app.json` `idRanges`; `M.next_id` used by wizard; `M.free_ids`, `M.get_ranges`, `M.header_context(before)`, `M.used_ids_async(root, type, cb)` for the cmp source |
 | `lua/al/cmp_ids.lua` | nvim-cmp source `al_ids` (free IDs on object headers, async rg); `M.register()` (idempotent), `M.in_sources()` |
 | `lua/al/cops.lua` | Code Cop selector + browser selector — config in `alnvim.json` |
@@ -31,7 +31,8 @@ ALNvim is a Neovim plugin (Lua) for Business Central AL, loaded via `vim.pack.ad
 | `lua/al/profile.lua` | Profiling + snapshot through the tool's MCP proxies (tool 30+): `M.capture`/`M.collect` (`al launchprofilingmcpproxy`: `schedule_profiling` → `stop_schedule_and_get_profiles` → `.profiles/<ts>/`), `M.open` (`.alcpuprofile` hot-function viewer, `<CR>` jumps), `M.snapshot_capture`/`M.snapshot_collect` (`al launchsnapshotmcpproxy`). Pure helpers under `M._test` |
 | `lua/al/fixes.lua` | Diagnostic quick fixes (Create procedure, AA0137/AA0206/AA0008/AA0021, `:ALFixCops`), Option→enum refactor, related-code navigation; pure helpers under `M._test`, registered as actions by codeactions.lua |
 | `lua/al/basedef.lua` | `gd` for the agentic LSP: server definition, else hover-driven jump into variable declarations / extracted base-object sources |
-| `lua/al/diff.lua` | Git Diff Explorer — Telescope picker with diff preview |
+| `lua/al/diff.lua` | Git Diff Explorer — picker with diff preview (Telescope; Snacks under Catnip). `--untracked-files=all`: a new folder was listed as one entry and crashed the preview |
+| `lua/al/snacks_picker.lua` | Snacks backend for the preview pickers: `M.pick({ title, entries, format, preview, on_choice, keys })`, `M.grep(title, dirs)`. Reached only through `host.snacks()` |
 | `lua/al/layout.lua` | Report Layout Wizard — Excel generation + rendering section injection |
 | `lua/al/help.lua` | Opens MS Learn AL docs / alguidelines.dev in browser |
 | `lua/al/host.lua` | **Host adapter** — the only module that may `require('catnip.*')`. `setup({ ui = "auto"\|"catnip"\|"native" })`; `M.name()` (detected once, silently), `M.output({ id, title, hint, native })` → sink (`buf`, `append`, `clear`, `open`, `close`, `close_later`, `on_enter`, `map`/`unmap`), `M.locations({ id, title, items, qf_title })` (quickfix always, then Catnip navigator or `:copen`), `M.edit(file, line, col, { from = sink })` (Catnip child tab, else the native edit-window chain), `M.to_items(qf)`, `M.show_quickfix()` (current list in the navigator, list unchanged; else `:copen`), `M.buffer_diagnostics(bufnr)` (navigator; returns false when the host is not Catnip), `M.use_telescope()` (`setup({ picker = "auto"\|"telescope"\|"select" })` for the simple pickers) |
@@ -71,7 +72,7 @@ All OS-specific operations go through `lua/al/platform.lua` — never add platfo
 | Binary dir | `bin/linux/` or `bin/darwin/` | `bin/win32/` |
 | Binary suffix | _(none)_ | `.exe` |
 | Execute bit | `vim.uv.fs_chmod(path, 73)` | no-op |
-| Open URL | `xdg-open` / `open` | `cmd /c start "" <url>` |
+| Open URL | `xdg-open` / `open` | `cmd /c start "" "<url>"` (`platform.windows_start_cmd`: Neovim passes a cmd.exe argv verbatim, so an unquoted `&` cut the URL) |
 | Extract ZIP | `unzip` | `tar.exe` (Win10+) |
 | Recursive copy | `cp -r` | `xcopy /s /e /i /q` |
 | Stderr suppress | `2>/dev/null` | `2>nul` |
@@ -398,9 +399,11 @@ Precedence, first set wins and `[]` counts as set (VS Code replaces arrays betwe
 **Pickers (W6).** `host.use_telescope()` decides for the simple pickers — ALActions, the
 wizard's field multi-select, `:ALSelectCops`, `:ALRunTests` methods, the layout types: Telescope
 under `picker = "auto"` when it loads or `"telescope"`, their existing `vim.ui.select` fallback
-under `"select"` (Catnip's `vim.ui.select` is dressing.nvim, so that is one look). Explorer,
-procedures, grep and diff keep Telescope: they need a preview and extra keys, and a Snacks
-backend is a separate task. `actions.list()` exports the table for a host's own palette
+under `"select"` (Catnip's `vim.ui.select` is Snacks, so that is one look). Explorer,
+procedures, search and diff need a preview and extra keys: `host.snacks()` returns the backend
+`lua/al/snacks_picker.lua` under Catnip (when `Snacks.picker` loads and `picker` is not
+`"telescope"`), else nil and they use Telescope as before. Their keys are the same in both
+(`<C-s>` sort, `<C-f>` search, `<C-d>` vimdiff, return-on-close). `actions.list()` exports the table for a host's own palette
 (Catnip's hard-coded one listed `ALGoto` and `ALInlineHints`, which do not exist — request R2).
 
 **Every other output view is on the host too (W3).** `altool.run` streams into
@@ -454,7 +457,7 @@ via PATH: clean build, `.app` produced.
 | `<leader>aq` | Quickfix list — `host.show_quickfix()`: Catnip navigator, else `:copen` |
 | `<leader>aC/aB` | SelectCops / SelectBrowser (SelectCops moved from `<leader>ac` 2026-11-15 — it shadowed the `<leader>ac*` prefix) |
 | `<leader>am/aM` | McpSetup / McpStatus |
-| `<leader>ai/ak/aI` | Claude Code / Pi agent terminal split / Ghost completions toggle (`<M-l>` accepts) |
+| `<leader>ai/aI` | Claude Code agent terminal / Ghost completions toggle (`<M-l>` accepts) |
 | `<leader>aE` | Explain (AI) — the procedure under the cursor; in visual mode the selected lines. Answer in the view `alnvim.explain` |
 | `<leader>acw` | WriteProcedure (AI) — prompt for a description, preview one procedure; normal-mode `<M-l>` inserts, `<Esc>` discards |
 | `<leader>ad` | Diagnostics for the current buffer — `host.buffer_diagnostics()` under Catnip, else Telescope or loclist |
@@ -484,8 +487,9 @@ via PATH: clean build, `.app` produced.
 | `<F5>`/`<leader>adl/ads/adf/add` | Launch / SnapshotStart / SnapshotFinish / DebugSetup |
 | `<leader>adp/adP/ado` | ProfileCapture (arm a schedule on a BC session id) / ProfileCollect (save `.alcpuprofile`s, open viewer) / ProfileOpen (newest profile). Under `ad`, not `ap`: `<leader>ap*` would make `<leader>ap` Publish wait on `timeoutlen` |
 | `<leader>adS/adF` | SnapshotCapture / SnapshotCollect — proxy route (`al launchsnapshotmcpproxy`) |
+| `<leader>adm/ada` | Debugger menu (`:ALDebug`, entries by session state) / Attach (`:ALAttach`, one step) |
 | `<leader>adX` | DapClose — terminate session, close all debug windows, restore pre-debug buffer |
-| `<F9>`/`<leader>adb/adB/adc/adq/adi`, `<F10>`/`<F11>`/`<F12>` | nvim-dap: breakpoint / conditional / continue / terminate / inspect, step over / into / over (only when nvim-dap is installed) |
+| `<F9>`/`<leader>adb/adB/adc/adq/adi`, `<leader>adL/adC/adr`, `<F10>`/`<F11>`/`<F12>`/`<S-F11>` | nvim-dap: breakpoint / conditional / continue / terminate / inspect, list / clear breakpoints / run to cursor, step over / into / over / out (`<F23>` is Shift-F11 in some terminals) (only when nvim-dap is installed) |
 | `gd` / `<C-o>` | AL go-to-definition / jumplist back |
 | `<C-Space>`/`<Nul>` (insert) | Object ID completion (`<C-x><C-u>`) — not mapped when the buffer's cmp sources include `al_ids` (then IDs are in the normal menu) |
 
@@ -497,7 +501,7 @@ Explorer picker: `<C-s>` cycle sort (type/id/publisher/name), `<C-f>` live grep,
 
 Every `nvim_create_user_command` in `plugin/al.lua` (plus `:ALClaude` from `agent.lua`); `tests/actions_spec.lua` checks the ALActions table against this set. `docs/cheatsheet.md` carries the descriptions. `docs/handbook.md` is the engineering handbook (house style, STE wording, lint under 2.5 with `ste-lint.py`): update its Status table and Sharp edges when a fix here earns one.
 
-`:ALActions`, `:ALAddNamespace`, `:ALAddPublishers`, `:ALAddUsings`, `:ALAnalyze`, `:ALBuildOutput`, `:ALCatnipDiagnostics`, `:ALChangeNamespace`, `:ALClaude`, `:ALClearCredentials`, `:ALCodeAction`, `:ALCompile`, `:ALCreateHandler`, `:ALCreateSnippet`, `:ALDapClose`, `:ALDapOutput`, `:ALDebugSetup`, `:ALDiff`, `:ALDoc`, `:ALDownloadSymbols`, `:ALDownloadSymbolsGlobal`, `:ALExplain`, `:ALExplorer`, `:ALExplorerProcs`, `:ALExplorerReopen`, `:ALExtractLabel`, `:ALExtractLockedLabel`, `:ALExtractProcedure`, `:ALFindRelated`, `:ALFixCops`, `:ALGeneratePermissionSet`, `:ALGhostToggle`, `:ALGuidelines`, `:ALHelp`, `:ALHelpTopics`, `:ALInfo`, `:ALInlayHints`, `:ALInstallDotnetTool`, `:ALInstallExtension`, `:ALLaunch`, `:ALListTests`, `:ALMakeVarGlobal`, `:ALMcpRemove`, `:ALMcpSetup`, `:ALMcpStatus`, `:ALNewObject`, `:ALNewProject`, `:ALNewGuid`, `:ALNextId`, `:ALOpenAppJson`, `:ALOpenLaunchJson`, `:ALOpenLayout`, `:ALPreviewPage`, `:ALProfileCapture`, `:ALProfileCollect`, `:ALProfileOpen`, `:ALPromoteAction`, `:ALPublish`, `:ALPublishOnly`, `:ALRefactorEvaluate`, `:ALRefactorToEnum`, `:ALRefactorValidate`, `:ALReindex`, `:ALReloadSnippets`, `:ALRenameObject`, `:ALRenumberObjects`, `:ALReportLayout`, `:ALRunObject`, `:ALRunTests`, `:ALSearch`, `:ALSelectBrowser`, `:ALSelectCops`, `:ALSetNuGetFeeds`, `:ALSnapshotCapture`, `:ALSnapshotCollect`, `:ALSnapshotFinish`, `:ALSnapshotStart`, `:ALSortVariables`, `:ALToolOutput`, `:ALUpdate`, `:ALUpdateExtension`, `:ALWriteProcedure`
+`:ALActions`, `:ALAddNamespace`, `:ALAddPublishers`, `:ALAddUsings`, `:ALAnalyze`, `:ALAttach`, `:ALBuildOutput`, `:ALCatnipDiagnostics`, `:ALChangeNamespace`, `:ALClaude`, `:ALClearCredentials`, `:ALCodeAction`, `:ALCompile`, `:ALCreateHandler`, `:ALCreateSnippet`, `:ALDapClose`, `:ALDapOutput`, `:ALDebug`, `:ALDebugSetup`, `:ALDiff`, `:ALDoc`, `:ALDownloadSymbols`, `:ALDownloadSymbolsGlobal`, `:ALExplain`, `:ALExplorer`, `:ALExplorerProcs`, `:ALExplorerReopen`, `:ALExtractLabel`, `:ALExtractLockedLabel`, `:ALExtractProcedure`, `:ALFindRelated`, `:ALFixCops`, `:ALGeneratePermissionSet`, `:ALGhostToggle`, `:ALGuidelines`, `:ALHelp`, `:ALHelpTopics`, `:ALInfo`, `:ALInlayHints`, `:ALInstallDotnetTool`, `:ALInstallExtension`, `:ALLaunch`, `:ALListTests`, `:ALMakeVarGlobal`, `:ALMcpRemove`, `:ALMcpSetup`, `:ALMcpStatus`, `:ALNewObject`, `:ALNewProject`, `:ALNewGuid`, `:ALNextId`, `:ALOpenAppJson`, `:ALOpenLaunchJson`, `:ALOpenLayout`, `:ALPreviewPage`, `:ALProfileCapture`, `:ALProfileCollect`, `:ALProfileOpen`, `:ALPromoteAction`, `:ALPublish`, `:ALPublishOnly`, `:ALRefactorEvaluate`, `:ALRefactorToEnum`, `:ALRefactorValidate`, `:ALReindex`, `:ALReloadSnippets`, `:ALRenameObject`, `:ALRenumberObjects`, `:ALReportLayout`, `:ALRunObject`, `:ALRunTests`, `:ALSearch`, `:ALSelectBrowser`, `:ALSelectCops`, `:ALSetNuGetFeeds`, `:ALSnapshotCapture`, `:ALSnapshotCollect`, `:ALSnapshotFinish`, `:ALSnapshotStart`, `:ALSortVariables`, `:ALToolOutput`, `:ALUpdate`, `:ALUpdateExtension`, `:ALWriteProcedure`
 
 ## Project root detection (`lsp.get_root()`)
 
@@ -995,6 +999,8 @@ Without `/startDebugging`: hangs in LSP mode. Without `/projectRoot`: can't loca
 
 **`launchBrowser`**: Linux/macOS → force `false` (adapter xdg-open causes SIGABRT, open from Lua instead). Windows on-prem → must be `true` (adapter requires it; `false` → "internal error"). Windows cloud → `false` (URL comes via `al/openUri` event).
 
+**Debugger menu and views.** `M.menu()` (`:ALDebug`) lists what applies to the session: idle, stopped or running (`menu_items(state)`, tested). `M.attach()` = `setup_dap(root, on_ready)` + pick + `dap.run`. Under Catnip the adapter output goes to the host view `alnvim.debug`, not the corner float: opened without focus just before `dap.run`, hidden on `al/refreshExplorerObjects` and `stopped` (a Catnip view is centred and would cover the code), left open when the launch fails. `M.conditional_breakpoint` uses `vim.ui.input`; an empty answer sets nothing. Signs, panels and the statusline segment belong to the host (Catnip `config/dap.lua`).
+
 **`M.close_debug()`** (`<leader>adX` / `:ALDapClose`): terminates DAP session, closes adapter output float (`_out_win`), calls `dapui.close()` silently (no-op if dap-ui absent), restores `_pre_debug_buf` (captured at `M.launch()` start). Scans windows first; falls back to `nvim_set_current_buf` if pre-debug buf is not currently displayed.
 
 **One-shot DAP listeners must be armed after a clean compile.** `alnvim_launch_browser` deletes itself when `event_al/refreshExplorerObjects` fires. Registering it *before* `compile()` leaked it on every failed build: the listener never fired, never unregistered, and the next `:ALLaunch` tripped it. `clear_oneshot_listeners(dap)` also runs at the start of `launch` to cover an adapter that dies before emitting the event. (There used to be a second one for `debug.publish_only`; that publish path is gone.)
@@ -1049,7 +1055,7 @@ vim.lsp.log.set_level(vim.log.levels.DEBUG)  -- log at vim.lsp.get_log_path()
 
 ## Tests
 
-`tests/run.sh` — dependency-free suite (604 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
+`tests/run.sh` — dependency-free suite (614 assertions). Runs under `nvim --headless -u NONE` with only the repo on the runtimepath: no plugin manager, no plenary, no network.
 
 ```bash
 tests/run.sh
@@ -1089,7 +1095,7 @@ Covers the parsing-level logic where regressions are silent: job-output line fra
 <project>/app.json  .alpackages/  .snapshots/  .vscode/launch.json  src/*.al
 ```
 
-## AI agents (Claude Code / Pi)
+## AI agent (Claude Code)
 
 `lua/al/agent.lua` opens an AI coding agent in a terminal at the project root. **One per
 (command, root)**: a second `:ALClaude` focuses the window, or shows the buffer again when the
@@ -1100,8 +1106,7 @@ the agent (`bufhidden=hide`). A window open in another tab is moved here, not fo
 separate and untouched.
 - `:ALClaude` / `<leader>ai` → **Claude Code** (`claude` CLI; uses the `al:<project>` MCP entry `al.mcp` writes to `<project>/.claude/settings.json`).
 
-Configure via `require("al").setup({ agent = { claude_cmd, pi_cmd, pi_provider, pi_model, pi_env } })`.
-Per-machine Pi + Ollama setup (Node 22, provider extension, HTTPS/TLS) — see `docs/pi-setup.md`.
+Configure via `require("al").setup({ agent = { claude_cmd } })`.
 
 
 ## Ghost completions

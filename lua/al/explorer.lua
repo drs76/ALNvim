@@ -1,4 +1,4 @@
--- AL Explorer: Telescope pickers for AL objects and procedures.
+-- AL Explorer: pickers for AL objects and procedures (Telescope; Snacks under Catnip).
 --
 -- M.objects(root)    – all AL object declarations across project + symbol packages
 -- M.procedures()     – procedures/triggers in the current file
@@ -312,6 +312,13 @@ end
 
 -- ── Public API ────────────────────────────────────────────────────────────────
 
+-- True when a picker backend loads: Snacks under Catnip, else Telescope.
+local function has_picker()
+  if require("al.host").snacks() or pcall(require, "telescope") then return true end
+  vim.notify("AL Explorer: telescope.nvim not installed", vim.log.levels.ERROR)
+  return false
+end
+
 -- Open the AL objects picker.
 --
 -- `cached` (optional) is a previously built { entries, sym_count, sort_idx }
@@ -325,17 +332,7 @@ function M.objects(root, cached)
     return
   end
 
-  local ok_tel, _ = pcall(require, "telescope")
-  if not ok_tel then
-    vim.notify("AL Explorer: telescope.nvim not installed", vim.log.levels.ERROR)
-    return
-  end
-
-  local pickers      = require("telescope.pickers")
-  local finders      = require("telescope.finders")
-  local conf         = require("telescope.config").values
-  local actions      = require("telescope.actions")
-  local action_state = require("telescope.actions.state")
+  if not has_picker() then return end
 
   if cached then
     show_objects_picker(root, cached.entries, cached.sym_count, cached.sort_idx or 1)
@@ -387,10 +384,12 @@ function M.objects(root, cached)
           filename  = file,
           lnum      = tonumber(lnum),
           publisher = publisher,
+          is_sym    = is_sym,
           obj_type  = typ_norm,
           obj_id    = obj_id,
           obj_name  = name,
           ordinal   = string.format("%s %s %d %s", publisher:lower(), typ_norm, obj_id, name:lower()),
+          text      = string.format("%s %s %d %s", publisher, typ_norm, obj_id, name),
           display   = string.format("%s %-20s %-18s %6d  %-45s %s",
             src_tag, publisher, typ_norm, obj_id, name, fname),
         })
@@ -413,13 +412,53 @@ end
 -- be called both from the rg callback and from M.reopen() without depending on
 -- locals held inside M.objects.
 show_objects_picker = function(root, entries, sym_count, sort_idx)
+  table.sort(entries, sort_fns[SORT_MODES[sort_idx]] or sort_fns.type)
+
+  local snacks = require("al.host").snacks()
+  if snacks then
+    snacks.pick({
+      title = function()
+        return string.format("🦆 AL Objects (%d) · %d symbol pkg(s) · by %s · C-s sort · C-f search",
+          #entries, sym_count, SORT_MODES[sort_idx])
+      end,
+      entries = entries,
+      format  = function(e)
+        return {
+          { e.is_sym and "[sym] " or "[src] ", e.is_sym and "Comment" or "String" },
+          { string.format("%-18s ", e.obj_type), "Type" },
+          { string.format("%6d  ", e.obj_id), "Number" },
+          { string.format("%-40s ", e.obj_name) },
+          { e.publisher .. "  " .. vim.fn.fnamemodify(e.filename, ":t"), "Comment" },
+        }
+      end,
+      on_choice = function(e)
+        if vim.api.nvim_buf_get_name(0) ~= e.filename then
+          vim.cmd("edit " .. vim.fn.fnameescape(e.filename))
+        end
+        pcall(vim.api.nvim_win_set_cursor, 0, { e.lnum, 0 })
+        vim.cmd("normal! zz")
+        arm_return(vim.api.nvim_get_current_buf())
+      end,
+      keys = {
+        ["<C-s>"] = { "Cycle sort", function(_, ctl)
+          sort_idx = (sort_idx % #SORT_MODES) + 1
+          table.sort(entries, sort_fns[SORT_MODES[sort_idx]])
+          if _last then _last.sort_idx = sort_idx end
+          ctl.refresh()
+        end },
+        ["<C-f>"] = { "Search all AL files", function(_, ctl)
+          ctl.close(function() M.search(root) end)
+        end },
+      },
+    })
+    return
+  end
+
   local pickers      = require("telescope.pickers")
   local finders      = require("telescope.finders")
   local conf         = require("telescope.config").values
   local actions      = require("telescope.actions")
   local action_state = require("telescope.actions.state")
-
-  table.sort(entries, sort_fns[SORT_MODES[sort_idx]] or sort_fns.type)
 
   local function make_finder()
     return finders.new_table({ results = entries, entry_maker = make_entry })
@@ -491,17 +530,7 @@ end
 -- Telescope picker: procedures and triggers in the current file.
 function M.procedures()
   if not check_rg() then return end
-  local ok_tel, _ = pcall(require, "telescope")
-  if not ok_tel then
-    vim.notify("AL Explorer: telescope.nvim not installed", vim.log.levels.ERROR)
-    return
-  end
-
-  local pickers      = require("telescope.pickers")
-  local finders      = require("telescope.finders")
-  local conf         = require("telescope.config").values
-  local actions      = require("telescope.actions")
-  local action_state = require("telescope.actions.state")
+  if not has_picker() then return end
 
   local file = vim.api.nvim_buf_get_name(0)
   if file == "" then
@@ -522,6 +551,9 @@ function M.procedures()
           filename = file,
           lnum     = tonumber(lnum),
           ordinal  = name:lower(),
+          text     = name,
+          name     = name,
+          kind     = (kind or ""):gsub("%s+", " "),
           display  = string.format("%-40s  %s", name, (kind or ""):gsub("%s+", " ")),
         })
       end
@@ -532,6 +564,24 @@ function M.procedures()
     vim.notify("AL Explorer: no procedures found in this file", vim.log.levels.WARN)
     return
   end
+
+  local snacks = require("al.host").snacks()
+  if snacks then
+    snacks.pick({
+      title   = "🦆 AL Procedures · " .. vim.fn.fnamemodify(file, ":t"),
+      entries = entries,
+      format  = function(e)
+        return { { string.format("%-44s ", e.name), "Function" }, { e.kind, "Comment" } }
+      end,
+    })
+    return
+  end
+
+  local pickers      = require("telescope.pickers")
+  local finders      = require("telescope.finders")
+  local conf         = require("telescope.config").values
+  local actions      = require("telescope.actions")
+  local action_state = require("telescope.actions.state")
 
   pickers.new({}, {
     prompt_title = "AL Procedures — " .. vim.fn.fnamemodify(file, ":t"),
@@ -570,14 +620,15 @@ function M.search(root)
     return
   end
 
-  local ok_tel, _ = pcall(require, "telescope")
-  if not ok_tel then
-    vim.notify("AL Explorer: telescope.nvim not installed", vim.log.levels.ERROR)
-    return
-  end
+  if not has_picker() then return end
 
-  local builtin = require("telescope.builtin")
   M.with_search_dirs(root, function(search_dirs)
+    local snacks = require("al.host").snacks()
+    if snacks then
+      snacks.grep("🦆 AL Search", search_dirs)
+      return
+    end
+    local builtin = require("telescope.builtin")
     builtin.live_grep({
       prompt_title    = "AL Search",
       search_dirs     = search_dirs,

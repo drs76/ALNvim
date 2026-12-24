@@ -19,7 +19,7 @@
 - Captures CPU profiles and snapshots through the tool's MCP proxies.
 - Writes a per-project AL MCP entry for Claude Code and opens Claude Code or Pi in a split.
 - Scaffolds projects from the extension's templates and objects from an 18-type wizard with CRS file naming.
-- Browses objects across the project and every symbol package in Telescope.
+- Browses objects across the project and every symbol package in Telescope, or in Snacks inside Catnip.
 - Ships syntax highlighting from the official grammar, two colour schemes, text objects and snippets.
 
 ## Quick start
@@ -59,7 +59,7 @@ All options with their defaults are in [lua/al/init.lua](lua/al/init.lua). The o
 | `mcp` | `{ profiling = false, snapshot = false }` | Also write the proxy MCP entries |
 | `auto_mcp` | `true` | Write the project MCP entry on attach |
 | `browser` | `nil` | Browser for the web client, else the OS default |
-| `agent` | see file | Commands for `:ALClaude` and `:ALPi` |
+| `agent` | see file | Command for `:ALClaude` |
 
 ## Screenshots
 

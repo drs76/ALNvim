@@ -71,13 +71,27 @@ end
 -- Telescope, or the vim.ui.select fallback each one already has.
 -- setup({ picker = "auto" | "telescope" | "select" }); "auto" = Telescope when
 -- it loads. "select" gives a host whose vim.ui.select is its own look (Catnip:
--- dressing.nvim) one look for these. The explorer, grep and diff pickers need a
--- preview and extra keys, and stay on Telescope.
+-- Snacks) one look for these. The explorer, grep and diff pickers need a
+-- preview and extra keys: see M.snacks().
 function M.use_telescope()
   local al = package.loaded["al"]
   local mode = al and al.config and al.config.picker or "auto"
   if mode == "select" then return false end
   return (pcall(require, "telescope"))
+end
+
+-- The Snacks backend for the pickers with a preview (explorer, procedures,
+-- search, diff), or nil to use Telescope. Only under Catnip, whose pickers are
+-- Snacks; setup({ picker = "telescope" }) keeps Telescope there too.
+function M.snacks()
+  local al = package.loaded["al"]
+  if al and al.config and al.config.picker == "telescope" then return nil end
+  if M.name() ~= "catnip" then return nil end
+  local snacks = rawget(_G, "Snacks")
+  if type(snacks) ~= "table" then return nil end
+  local ok, pick = pcall(function() return snacks.picker.pick end)
+  if not ok or not pick then return nil end
+  return require("al.snacks_picker")
 end
 
 -- ── Edit windows (native) ────────────────────────────────────────────────────

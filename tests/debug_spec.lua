@@ -93,7 +93,7 @@ local FAKE_DAP = {
 -- nvim-dap that records the adapter and launch request instead of spawning
 -- anything. Returns the fake dap and the request dap.run received.
 -- `extra` overrides launch.json fields.
-local function launch_with_fake_dap(extra)
+local function launch_with_fake_dap(extra, as_catnip)
   local root = vim.fn.tempname()
   vim.fn.mkdir(root .. "/.vscode", "p")
   vim.fn.writefile({ vim.fn.json_encode({ name = "T", publisher = "P", version = "1.0.0.0" }) },
@@ -127,7 +127,13 @@ local function launch_with_fake_dap(extra)
   require("al.connection").clear_credentials()
   vim.env.AL_BC_USERNAME, vim.env.AL_BC_PASSWORD = "admin", "pw"
 
+  -- "native" unless a test says otherwise: -u NONE still finds a real Catnip
+  -- in ~/.config/nvim on the author's machine.
+  local host = require("al.host")
+  local saved_name = host.name
+  if not as_catnip then host.name = function() return "native" end end
   local okc, err = pcall(require("al.debug").launch, root)
+  host.name = saved_name
 
   package.loaded["dap"]           = saved.dap
   require("al.compile").compile   = saved.compile
@@ -210,5 +216,69 @@ describe(":ALLaunch on-prem", function()
     -- And the fallback alone: no al/openUri arrives to suppress it.
     fake = launch_with_fake_dap({ launchBrowser = false })
     eq({}, fire(fake, { { name = "event_al/refreshExplorerObjects" } }))
+  end)
+end)
+
+describe("debugger menu", function()
+  local function names(state)
+    return vim.tbl_map(function(it) return it[1] end, D.menu_items(state))
+  end
+
+  it("offers what applies to the session state", function()
+    eq("Launch: compile, publish, debug", names("idle")[1])
+    eq("Continue", names("stopped")[1])
+    ok(vim.tbl_contains(names("stopped"), "Step out"), "no step out while stopped")
+    ok(not vim.tbl_contains(names("running"), "Step over"), "stepping offered while running")
+    ok(not vim.tbl_contains(names("stopped"), "Launch: compile, publish, debug"), "launch offered in a session")
+  end)
+end)
+
+describe("conditional breakpoint", function()
+  it("an empty or cancelled prompt sets nothing", function()
+    local saved_input, saved_dap = vim.ui.input, package.loaded["dap"]
+    local set, answer = {}, nil
+    vim.ui.input = function(_, cb) cb(answer) end
+    package.loaded["dap"] = { set_breakpoint = function(c) set[#set + 1] = c end }
+    local dbg = require("al.debug")
+    local okc, err = pcall(function()
+      dbg.conditional_breakpoint()
+      answer = "  "
+      dbg.conditional_breakpoint()
+      eq({}, set)
+      answer = " I = 1 "
+      dbg.conditional_breakpoint()
+      eq({ "I = 1" }, set)
+    end)
+    vim.ui.input, package.loaded["dap"] = saved_input, saved_dap
+    if not okc then error(err, 0) end
+  end)
+end)
+
+describe("adapter output under Catnip", function()
+  it("goes to a host view that closes when the program stops", function()
+    local host = require("al.host")
+    local name0, output0, sched0 = host.name, host.output, vim.schedule
+    local log = {}
+    local sink = { opened = false }
+    function sink:clear() log[#log + 1] = "clear" end
+    function sink:append(l) vim.list_extend(log, l) end
+    function sink:open(o) self.opened = true; log[#log + 1] = "open focus=" .. tostring(o and o.focus) end
+    function sink:close() self.opened = false; log[#log + 1] = "close" end
+    function sink:is_open() return self.opened end
+    host.name = function() return "catnip" end
+    host.output = function() return sink end
+    local wins = #vim.api.nvim_list_wins()
+    local okc, err = pcall(function()
+      local fake = launch_with_fake_dap({ launchBrowser = false }, true)
+      vim.schedule = function(f) f() end
+      fake.listeners.before["event_output"]["alnvim_output"](nil, { output = "Publishing\n" })
+      vim.schedule = sched0
+      fake.listeners.before["event_stopped"]["alnvim_output"]()
+      vim.wait(200, function() return not sink.opened end)
+    end)
+    host.name, host.output, vim.schedule = name0, output0, sched0
+    if not okc then error(err, 0) end
+    eq({ "clear", "open focus=false", "Publishing", "close" }, log)
+    eq(wins, #vim.api.nvim_list_wins(), "the native corner float opened too")
   end)
 end)
