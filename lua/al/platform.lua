@@ -163,7 +163,11 @@ function M.glob_al_files(root)
   end
   local needle = "/" .. cache:gsub("\\", "/"):gsub("^%./", ""):gsub("/+$", "") .. "/"
 
+  -- Where file names ignore case (Windows, macOS) both globs return every file.
+  local seen = {}
   return vim.tbl_filter(function(f)
+    if seen[f] then return false end
+    seen[f] = true
     -- glob returns backslashes on Windows; normalise before segment matching.
     local p = f:gsub("\\", "/")
     return not (p:find(needle, 1, true) or p:find("/.alpackages/", 1, true))

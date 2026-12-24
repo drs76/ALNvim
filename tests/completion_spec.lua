@@ -224,7 +224,7 @@ describe("client capabilities (C5)", function()
 			return nil
 		end
 		A.binary = function()
-			return "/bin/sh"
+			return vim.v.progpath -- any file that can run
 		end
 		A.watch_packages = function() end
 		lsp.capabilities = function()

@@ -13,11 +13,18 @@ local describe, it, eq, ok = T.describe, T.it, T.eq, T.ok
 local altool   = require("al.altool")
 local platform = require("al.platform")
 
+-- The file name of a runnable tool on this machine. Windows decides by
+-- extension, so a plain "al" is not found there.
+local EXE = platform.is_windows and "al.exe" or "al"
+
+-- exepath() answers with backslashes and ".EXE" on Windows.
+local function slashes(p) return (p:gsub("\\", "/"):gsub("%.EXE$", ".exe")) end
+
 -- A fake `al` executable in a fresh directory. Returns (dir, path).
 local function fake_tool(name)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
-  local path = dir .. "/" .. (name or "al")
+  local path = dir .. "/" .. (name or EXE)
   vim.fn.writefile({ "#!/bin/sh", "echo 'compile publishapp launchmcpserver downloadsymbols'" }, path)
   vim.uv.fs_chmod(path, 493)  -- 0755
   return dir, path
@@ -69,9 +76,9 @@ describe("altool.binary", function()
     local home = vim.fn.tempname()
     vim.fn.mkdir(home .. "/.dotnet/tools", "p")
     local _, path = fake_tool()
-    vim.uv.fs_rename(path, home .. "/.dotnet/tools/al")
+    vim.uv.fs_rename(path, home .. "/.dotnet/tools/" .. EXE)
     with_env({ HOME = home, PATH = "/nonexistent" }, function()
-      eq(home .. "/.dotnet/tools/al", altool.binary())
+      eq(home .. "/.dotnet/tools/" .. EXE, altool.binary())
     end)
   end)
 
@@ -80,8 +87,8 @@ describe("altool.binary", function()
     -- the old single-path lookup expected it.
     local empty = vim.fn.tempname(); vim.fn.mkdir(empty, "p")
     local dir, path = fake_tool()
-    with_env({ HOME = empty, PATH = dir }, function()
-      eq(path, altool.binary())
+    with_env({ HOME = empty, PATH = dir, USERPROFILE = empty }, function()
+      eq(path, slashes(altool.binary()))
       eq(true, altool.available())
     end)
   end)
@@ -102,7 +109,7 @@ describe("altool.binary", function()
   it("returns the expected default path when nothing is found", function()
     no_tool(function()
       eq(false, altool.available())
-      ok(altool.binary():match("/%.dotnet/tools/al$"), "default was " .. altool.binary())
+      ok(vim.endswith(altool.binary(), "/.dotnet/tools/" .. EXE), "default was " .. altool.binary())
       ok(altool.missing_msg("Compiling"):find(":ALInstallDotnetTool", 1, true))
     end)
   end)
@@ -122,8 +129,8 @@ describe("compile without the dotnet tool", function()
   it("uses `al compile` from the resolved tool", function()
     local dir, path = fake_tool()
     local empty = vim.fn.tempname(); vim.fn.mkdir(empty, "p")
-    with_env({ HOME = empty, PATH = dir }, function()
-      eq({ path, "compile" }, require("al.compile").compiler_prefix())
+    with_env({ HOME = empty, PATH = dir, USERPROFILE = empty }, function()
+      eq({ path, "compile" }, vim.tbl_map(slashes, require("al.compile").compiler_prefix()))
     end)
   end)
 end)
@@ -308,6 +315,18 @@ describe("altool.run_json", function()
   local function fake_json_tool()
     local dir  = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
+    -- A batch file on Windows. A shell script there cannot start, and the failed
+    -- start made Neovim (0.13-dev) crash later, in whatever spec ran next.
+    if platform.is_windows then
+      vim.fn.writefile({
+        "@echo off\r",
+        '<nul set /p ={"codeunits":[{"id":1\r',
+        "echo note 1>&2\r",
+        'echo ,"name":"X"}]}\r',
+        "exit /b 0\r",
+      }, dir .. "/al.cmd")
+      return dir
+    end
     local path = dir .. "/al"
     vim.fn.writefile({
       "#!/bin/sh",
