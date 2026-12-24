@@ -85,6 +85,8 @@
 | Key | Action |
 |---|---|
 | `<F5>` / `<Space>adl` | Compile, publish and attach the debugger |
+| `<Space>adm` | Debugger menu: what you can do now (`:ALDebug`) |
+| `<Space>ada` | Attach to a running server, no publish (`:ALAttach`) |
 | `<Space>ads` / `<Space>adf` | Start / finish BC snapshot debug session (curl route) |
 | `<Space>adS` / `<Space>adF` | Arm / collect snapshot debugging via `al launchsnapshotmcpproxy` |
 | `<Space>adp` | Arm CPU profiling on a BC session id (`al launchprofilingmcpproxy`) |
@@ -101,6 +103,9 @@
 | `<Space>adB` | Conditional breakpoint |
 | `<F10>` / `<F12>` | Step over |
 | `<F11>` | Step into |
+| `<Shift-F11>` | Step out |
+| `<Space>adr` | Run to the cursor |
+| `<Space>adL` / `<Space>adC` | List / clear all breakpoints |
 | `<Space>adc` | Continue |
 | `<Space>adq` | Terminate session |
 | `<Space>adi` | Inspect variable under cursor |
@@ -112,7 +117,6 @@
 | Key | Action |
 |---|---|
 | `<Space>ai` | Claude Code in a terminal split at the project root (`:ALClaude`) |
-| `<Space>ak` | Pi agent in a terminal split (`:ALPi`) |
 | `<Space>aI` | Toggle inline ghost completions (llama.cpp FIM); `<M-l>` accepts |
 | `<Space>aE` | Explain the procedure under the cursor or the selection (AI); answer in a view |
 | `<Space>acw` | Write a procedure from a description (AI); `<M-l>` inserts the preview, `<Esc>` discards |
@@ -338,6 +342,8 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALDownloadSymbolsGlobal [dir]` | Download symbols from NuGet/AppSource only |
 | `:ALSetNuGetFeeds [dir]` | Custom public NuGet feeds for global download (tool 30+) |
 | `:ALLaunch [dir]` | Compile, publish and attach the debugger (F5) |
+| `:ALDebug` | Debugger menu, by session state |
+| `:ALAttach` | Attach the debugger to a running server |
 | `:ALDebugSetup` | Wire nvim-dap for AL |
 | `:ALDapOutput` / `:ALDapClose` | Show adapter output / close all debug windows |
 | `:ALSnapshotStart` / `:ALSnapshotFinish` | Snapshot debug session via the dev API (curl) |
@@ -353,7 +359,7 @@ Every `:AL*` command registered by `plugin/al.lua` (and `lua/al/agent.lua`). `[d
 | `:ALSelectCops` / `:ALSelectBrowser` | Code cop picker / browser picker (`.vscode/alnvim.json`) |
 | `:ALMcpSetup` / `:ALMcpRemove` / `:ALMcpStatus [dir]` | AL MCP server entry in `<project>/.claude/settings.json`; `:ALMcpSetup` also writes `setup({ mcp = { servers } })` (e.g. fff) |
 | `:ALMcpSetup[!] [dir]` (OpenCode) | Also writes `opencode.json`. One app: `<app>/opencode.json`, server `al`. Several apps in one git repository: `<repo>/opencode.json`, one server `al-<app folder>` for each app, and the old per-app entries go (backup kept). Each run adds the current app; `!` adds every app. Warns when inotify instances are low (Linux) |
-| `:ALClaude` / `:ALPi` | AI agent in a terminal split at the project root (`:ALOllamaChat` = alias of `:ALClaude`) |
+| `:ALClaude` | Claude Code in a terminal at the project root |
 | `:ALGhostToggle` | Toggle ghost completions (llama.cpp `/infill`) |
 | `:ALExplain` | Explain the procedure under the cursor, or the lines of a range (AI). The buffer does not change |
 | `:ALWriteProcedure [description]` | Write one procedure (AI). Preview, `<M-l>` inserts, then a compile check |

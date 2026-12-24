@@ -30,6 +30,10 @@ local ACTIONS = {
     cmd = "ALSetNuGetFeeds" },
 
   -- Debug ----------------------------------------------------------------
+  { group = "Debug", name = "Debugger Menu",            key = "<leader>adm", desc = "Everything the debugger can do now: start, step, breakpoints, output",
+    cmd = "ALDebug" },
+  { group = "Debug", name = "Attach",                   key = "<leader>ada", desc = "Attach the debugger to a running server, no publish",
+    cmd = "ALAttach" },
   { group = "Debug", name = "Launch Debug",             key = "<F5>",        desc = "Compile, publish and attach BC debugger via DAP",
     cmd = "ALLaunch" },
   { group = "Debug", name = "Snapshot Start",           key = "<leader>ads", desc = "Start a BC snapshot debug session",

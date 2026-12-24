@@ -2,7 +2,7 @@
 -- Lists all files with uncommitted changes (git status --porcelain) and lets
 -- the user inspect or vimdiff each one.
 --
--- Telescope (when available):
+-- Telescope (when available; Snacks under Catnip, same keys):
 --   Picker lists changed files with status icons.
 --   Preview pane shows the unified diff (or file content for new/deleted files).
 --   <CR>    open file in editor
@@ -62,6 +62,8 @@ local function unquote_path(path)
   return table.concat(out)
 end
 
+-- --untracked-files=all: without it git names a new folder ("src/new/"), which
+-- cannot be read or opened, and the preview crashed on it.
 -- Parse `git status --porcelain` into a list of {status, file, abs} entries.
 -- core.quotePath=false keeps non-ASCII names readable; unquote_path handles the
 -- cases git still escapes. Without this, any such path kept its surrounding
@@ -69,7 +71,7 @@ end
 local function get_changed_files(git_r)
   local lines = vim.fn.systemlist(
     "git -C " .. vim.fn.shellescape(git_r) ..
-    " -c core.quotePath=false status --porcelain 2>/dev/null")
+    " -c core.quotePath=false status --porcelain --untracked-files=all 2>/dev/null")
   if vim.v.shell_error ~= 0 then return nil end
   local entries = {}
   for _, line in ipairs(lines) do
@@ -178,6 +180,42 @@ local function open_vifdiff(git_r, entry)
   vim.cmd("wincmd l")
 end
 
+-- What the preview pane shows for an entry: lines, filetype.
+local function preview_of(git_r, e)
+  local ext = e.file:match("%.([^.]+)$") or "text"
+  if e.status == "D" then return read_head(git_r, e.file) or {}, ext end
+  if e.status ~= "?" then return read_diff(git_r, e.file), "diff" end
+  local f = io.open(e.abs, "r")
+  if not f then return {}, ext end
+  local text = f:read("*a") or "" -- nil for a directory (a nested repository)
+  f:close()
+  return vim.split(text, "\n"), ext
+end
+
+local function snacks_explore(snacks, git_r, entries)
+  local list = {}
+  for i, e in ipairs(entries) do
+    list[i] = { value = e, text = e.file, filename = e.abs, lnum = 1 }
+  end
+  snacks.pick({
+    title   = string.format("🕷 AL Git Changes (%d) · Enter open · C-d vimdiff", #entries),
+    entries = list,
+    format  = function(it)
+      return { { " " .. (ICON[it.value.status] or "·") .. "  ", HL[it.value.status] }, { it.value.file } }
+    end,
+    preview   = function(it) return preview_of(git_r, it.value) end,
+    on_choice = function(it)
+      if it.value.status == "D" then return open_vifdiff(git_r, it.value) end
+      vim.cmd("edit " .. vim.fn.fnameescape(it.value.abs))
+    end,
+    keys = {
+      ["<C-d>"] = { "Side-by-side diff", function(it, ctl)
+        ctl.close(it and function() open_vifdiff(git_r, it.value) end)
+      end },
+    },
+  })
+end
+
 -- ── Telescope picker ──────────────────────────────────────────────────────────
 
 local function telescope_explore(git_r, entries)
@@ -191,24 +229,7 @@ local function telescope_explore(git_r, entries)
   local previewer = previewers.new_buffer_previewer({
     title = "Diff",
     define_preview = function(self, entry_tbl)
-      local e     = entry_tbl.value
-      local lines, ft
-      if e.status == "D" then
-        lines = read_head(git_r, e.file) or {}
-        ft    = e.file:match("%.([^.]+)$") or "text"
-      elseif e.status == "?" then
-        local f = io.open(e.abs, "r")
-        if f then
-          lines = vim.split(f:read("*a"), "\n")
-          f:close()
-        else
-          lines = {}
-        end
-        ft = e.file:match("%.([^.]+)$") or "text"
-      else
-        lines = read_diff(git_r, e.file)
-        ft    = "diff"
-      end
+      local lines, ft = preview_of(git_r, entry_tbl.value)
       vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, lines or {})
       pcall(function() vim.bo[self.state.bufnr].filetype = ft end)
     end,
@@ -379,7 +400,10 @@ function M.explore(root)
     return
   end
 
-  if pcall(require, "telescope") then
+  local snacks = require("al.host").snacks()
+  if snacks then
+    snacks_explore(snacks, git_r, entries)
+  elseif pcall(require, "telescope") then
     telescope_explore(git_r, entries)
   else
     panel_explore(git_r, entries)
@@ -387,6 +411,6 @@ function M.explore(root)
 end
 
 -- Pure internals exposed for tests/ only. Not API.
-M._test = { unquote_path = unquote_path }
+M._test = { unquote_path = unquote_path, get_changed_files = get_changed_files, preview_of = preview_of }
 
 return M

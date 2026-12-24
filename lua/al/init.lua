@@ -84,7 +84,8 @@ M.defaults = {
   -- Simple pickers (actions, wizard fields, cops, test methods, layout types):
   -- "auto" = Telescope when installed, "telescope", or "select" for
   -- vim.ui.select (one look with a host's own select UI). Explorer, grep and
-  -- diff stay on Telescope (they need a preview).
+  -- diff need a preview: Telescope, or Snacks inside Catnip ("telescope" keeps
+  -- Telescope there too).
   picker = "auto",
 
   -- Front end ALNvim draws its output views in: "auto" | "catnip" | "native".

@@ -236,6 +236,13 @@ local BASE_PKG_IDS = {
   { id = "c1335042-3002-4257-bf8a-75c898ccb1b3", name = "Application",         publisher = "Microsoft", ver_field = "application" },
 }
 
+-- The symbol package folder of a project (setup({ packagecachepath })).
+function M.package_cache(root)
+  local al = package.loaded["al"]
+  local dir = al and al.config and al.config.packagecachepath
+  return root .. "/" .. ((dir and dir ~= "") and dir or ".alpackages")
+end
+
 -- Build expectedProjectReferenceDefinitions for al/setActiveWorkspace:
 -- implicit Microsoft base packages first, then explicit app.json dependencies,
 -- duplicates skipped. Every sender of al/setActiveWorkspace must use this —
