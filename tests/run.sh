@@ -7,7 +7,8 @@
 # the repo itself to the runtimepath — no plugin manager, no plenary, no
 # network. Exits non-zero on failure.
 set -e
-repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd -- "$(dirname -- "$0")/.."  # some specs read repo files by relative path
+repo=$(pwd -W 2>/dev/null || pwd)  # Git Bash: Neovim needs C:/..., not /c/...
 exec nvim --headless -u NONE \
   --cmd "set rtp+=$repo" \
   --cmd "lua package.path = package.path .. ';$repo/?.lua;$repo/?/init.lua'" \

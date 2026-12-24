@@ -276,14 +276,15 @@ describe("OpenCode root file: inotify", function()
     return p
   end
 
-  it("counts the inotify descriptors of this user's processes", function()
+  -- Linux only: the fake /proc needs symlinks to files that do not exist.
+  if not require("al.platform").is_windows then it("counts the inotify descriptors of this user's processes", function()
     local p = fake_proc(128, 3, 2)
     local uid = vim.uv.fs_stat(p .. "/10").uid
     eq({ max = 128, used = 5 }, require("al.platform").inotify({ proc = p, uid = uid }))
     eq({ max = 128, used = 0 }, require("al.platform").inotify({ proc = p, uid = uid + 1 }))
     local full = fake_proc(4, 3, 3)
     eq({ max = 4, used = 4 }, require("al.platform").inotify({ proc = full, uid = uid }))
-  end)
+  end) end
 
   it("warns when the free instances cannot hold the servers of three folders", function()
     eq(nil, t.inotify_warning(nil, 5))
