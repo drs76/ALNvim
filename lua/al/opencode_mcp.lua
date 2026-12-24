@@ -33,6 +33,15 @@ for _, tool in ipairs(AL_TOOLS) do ROOT_ACTIONS["al-*_" .. tool] = true end
 local SKIP_DIRS = { node_modules = true, bin = true, obj = true }
 local MAX_DEPTH = 6
 
+-- The OpenCode agent written when the file names none: "work-al" is the Windows
+-- counterpart of "larry", which does not exist there. Read at call time.
+local function default_agent()
+  return require("al.platform").is_windows and "work-al" or "larry"
+end
+-- Every value ALNvim has written itself. Older versions wrote "larry" on
+-- Windows too, so both count as ALNvim's own default on every platform.
+local OWN_AGENTS = { larry = true, ["work-al"] = true }
+
 local function read(path)
   if vim.fn.filereadable(path) == 0 then return {} end
   local success, lines = pcall(vim.fn.readfile, path)
@@ -133,7 +142,7 @@ local function merge(root, cfg, binary, args)
     cwd = root,
     codemode = false,
   }
-  if result.default_agent == nil then result.default_agent = "larry" end
+  if result.default_agent == nil then result.default_agent = default_agent() end
   -- Replace only the AL-specific rules, retaining unrelated policy verbatim.
   local drop = vim.tbl_extend("force", { ["al_*"] = true }, TOOL_ACTIONS)
   result.permissions = rules(result.permissions, drop, "al_*", "al_")
@@ -259,7 +268,7 @@ local function merge_root(ws, cfg, apps, requested, binary, args_for)
     end
   end
   result.mcp.servers = servers
-  if result.default_agent == nil then result.default_agent = "larry" end
+  if result.default_agent == nil then result.default_agent = default_agent() end
   result.permissions = rules(result.permissions, ROOT_ACTIONS, "al-*", "al-*_")
   return result, out
 end
@@ -287,7 +296,7 @@ local function strip_app(app, cfg)
   local leftover = false
   for key, value in pairs(result) do
     if not ((key == "$schema" and value == "https://opencode.ai/config.json")
-        or (key == "default_agent" and value == "larry")) then
+        or (key == "default_agent" and OWN_AGENTS[value])) then
       leftover = true
     end
   end
@@ -408,5 +417,6 @@ M._test = {
   merge = merge, owned_server = owned_server, tools = AL_TOOLS,
   merge_root = merge_root, strip_app = strip_app, server_names = server_names,
   find_apps = find_apps, inotify_warning = inotify_warning,
+  default_agent = default_agent,
 }
 return M

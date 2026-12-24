@@ -28,7 +28,6 @@ describe("OpenCode MCP merge", function()
   it("creates a project-local MCP and exactly seven prefixed allow rules", function()
     local root = "/tmp/al-test"
     local config = changed(root, {})
-    eq("larry", config.default_agent)
     eq("local", config.mcp.servers.al.type)
     eq(root, config.mcp.servers.al.cwd)
     eq(false, config.mcp.servers.al.codemode)
@@ -41,6 +40,19 @@ describe("OpenCode MCP merge", function()
     end
 	eq("al_al_downloadsymbols", config.permissions[8].action)
     eq("allow", config.permissions[8].effect)
+  end)
+
+  it("defaults to the agent of the platform and never replaces a chosen one", function()
+    local platform = require("al.platform")
+    local saved = platform.is_windows
+    local got = {}
+    for _, windows in ipairs({ true, false }) do
+      platform.is_windows = windows
+      got[#got + 1] = changed("/tmp/al-test", {}).default_agent
+      got[#got + 1] = changed("/tmp/al-test", { default_agent = "mine" }).default_agent
+    end
+    platform.is_windows = saved
+    eq({ "work-al", "mine", "larry", "mine" }, got)
   end)
 
   it("upgrades legacy permissions and preserves unrelated configuration", function()
