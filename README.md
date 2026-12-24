@@ -6,7 +6,6 @@
 |---|---|
 | [docs/handbook.md](docs/handbook.md) | Why the plugin has this shape, status, design, sharp edges, maintenance |
 | [docs/cheatsheet.md](docs/cheatsheet.md) | Every key and command |
-| [docs/pi-setup.md](docs/pi-setup.md) | Pi agent setup per machine |
 | [CLAUDE.md](CLAUDE.md) | Agent-facing rules, the densest reference |
 
 ## What it does
