@@ -17,7 +17,6 @@ commands is [cheatsheet.md](cheatsheet.md). Agent-facing rules live in
 | Know what breaks when Microsoft ships a new tool or extension | [Maintenance](#-maintenance-) |
 | Know what came from where | [Provenance](#provenance) |
 | Look up a key or command | [cheatsheet.md](cheatsheet.md) |
-| Set up the Pi agent on a machine | [pi-setup.md](pi-setup.md) |
 
 ---
 
